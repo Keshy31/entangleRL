@@ -6,18 +6,33 @@ the configured gate set (noiseless search), then runs them under the
 specified noise parameters and reports the achievable fidelity. Use this
 before training to determine an appropriate completion_threshold.
 
+--multi_bell mode runs the per-target analysis across all 4 Bell states:
+minimal circuits per target, ordering ranks under worst-case and mean
+meta-noise rates, and a Monte Carlo completion estimate at the candidate
+threshold. Works for any gate set.
+
 Usage:
     python -m src.tools.noise_analysis
     python -m src.tools.noise_analysis --gate_set ibm
     python -m src.tools.noise_analysis --amplitude_damping_rate 0.1 --dephasing_rate 0.05
     python -m src.tools.noise_analysis --multi_bell
-    python -m src.tools.noise_analysis --multi_bell --threshold 0.80 --mc_trials 200
+    python -m src.tools.noise_analysis --multi_bell --gate_set ibm --threshold 0.85
 """
 import argparse
-import itertools
-
 import numpy as np
 from src.environment.quantum_env import QuantumPrepEnv
+
+
+# Meta-noise sampling extremes -- must match the U(0, max) ranges in
+# QuantumPrepEnv.reset(). "Mean" is the midpoint of each range.
+META_NOISE_MAX = {
+    "amplitude_damping_rate": 0.2,
+    "dephasing_rate": 0.1,
+    "depolarizing_rate": 0.05,
+    "bit_flip_rate": 0.05,
+    "thermal_occupation": 0.1,
+}
+META_NOISE_MEAN = {k: v / 2 for k, v in META_NOISE_MAX.items()}
 
 
 def find_minimal_circuits(env, fidelity_target=0.999, max_depth=6, max_circuits=256):
@@ -85,33 +100,20 @@ def analyze_noise_ceiling(env_kwargs, gate_sequence, num_trials=100):
     return np.array(fidelities)
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Noise ceiling analysis")
-    parser.add_argument("--gate_set", type=str, default="textbook",
-                        choices=["textbook", "ibm"])
-    parser.add_argument("--amplitude_damping_rate", type=float, default=0.05)
-    parser.add_argument("--dephasing_rate", type=float, default=0.02)
-    parser.add_argument("--depolarizing_rate", type=float, default=0.01)
-    parser.add_argument("--bit_flip_rate", type=float, default=0.0)
-    parser.add_argument("--thermal_occupation", type=float, default=0.0)
-    parser.add_argument("--gate_time", type=float, default=0.1)
-    parser.add_argument("--meta_noise", action="store_true")
-    parser.add_argument("--num_trials", type=int, default=100)
-    parser.add_argument("--search_depth", type=int, default=6,
-                        help="Max circuit depth for the minimal-circuit search")
-    parser.add_argument("--max_depth", type=int, default=10,
-                        help="Test circuits up to this many gates to check for compensating sequences")
-    args = parser.parse_args()
-
-def fmt_circuit(seq):
-    return " -> ".join(GATE_NAMES[a] for a in seq)
-
-
 def run_multi_bell_analysis(args):
+    """Per-target ceiling and gate-ordering analysis across all 4 Bell states."""
+    base = {
+        "gate_set": args.gate_set,
+        "gate_time": args.gate_time,
+        "multi_target": True,
+        "completion_threshold": 1.0,  # never terminate early
+    }
+
     print("=" * 72)
     print("MULTI-BELL NOISE CEILING ANALYSIS")
     print("=" * 72)
-    print(f"\nWorst-case rates: {META_NOISE_MAX}")
+    print(f"\nGate set: {args.gate_set}")
+    print(f"Worst-case rates: {META_NOISE_MAX}")
     print(f"Mean meta rates:  {META_NOISE_MEAN}")
     print(f"gate_time={args.gate_time}  threshold={args.threshold}  "
           f"mc_trials={args.mc_trials}  seed={args.seed}")
@@ -120,24 +122,47 @@ def run_multi_bell_analysis(args):
     for idx, name in enumerate(QuantumPrepEnv.TARGET_NAMES):
         print(f"\n{'-' * 72}")
         print(f"Target {idx}: {name}")
-        depth, circuits = find_minimal_circuits(idx, args.gate_time)
-        print(f"  Minimal depth: {depth} gates | noiseless-optimal orderings: {len(circuits)}")
+        probe = QuantumPrepEnv(**base, fixed_target_index=idx)
+        probe.reset()
+        gate_names = probe._gate_name_map
+        depth, circuits = find_minimal_circuits(probe, max_depth=args.search_depth)
+        probe.close()
+        if depth is None:
+            print(f"  NO circuit reaches {name} within depth {args.search_depth}.")
+            continue
 
-        worst = rank_orderings(idx, circuits, META_NOISE_MAX, args.gate_time)
-        mean = rank_orderings(idx, circuits, META_NOISE_MEAN, args.gate_time)
+        def fmt(seq):
+            return " -> ".join(gate_names[a] for a in seq)
+
+        ranked_pool = circuits[:64]
+        capped = " (ranking first 64)" if len(circuits) > 64 else ""
+        print(f"  Minimal depth: {depth} gates | noiseless-optimal orderings: "
+              f"{len(circuits)}{capped}")
+
+        def rank(rates):
+            kwargs = {**base, "fixed_target_index": idx, **rates}
+            scored = [(analyze_noise_ceiling(kwargs, seq, 1)[0], seq)
+                      for seq in ranked_pool]
+            scored.sort(key=lambda t: -t[0])
+            return scored
+
+        worst = rank(META_NOISE_MAX)
+        mean = rank(META_NOISE_MEAN)
         wc_best_f, wc_best_seq = worst[0]
         wc_worst_f, wc_worst_seq = worst[-1]
-        mn_best_f, mn_best_seq = mean[0]
-        mn_worst_f, mn_worst_seq = mean[-1]
+        mn_best_f, _ = mean[0]
+        mn_worst_f, _ = mean[-1]
 
-        print(f"  Worst-case noise: best  F={wc_best_f:.4f}  {fmt_circuit(wc_best_seq)}")
-        print(f"                    worst F={wc_worst_f:.4f}  {fmt_circuit(wc_worst_seq)}")
+        print(f"  Worst-case noise: best  F={wc_best_f:.4f}  {fmt(wc_best_seq)}")
+        print(f"                    worst F={wc_worst_f:.4f}  {fmt(wc_worst_seq)}")
         print(f"                    ordering spread = {wc_best_f - wc_worst_f:.4f}")
-        print(f"  Mean meta noise:  best  F={mn_best_f:.4f}  {fmt_circuit(mn_best_seq)}")
-        print(f"                    worst F={mn_worst_f:.4f}  {fmt_circuit(mn_worst_seq)}")
+        print(f"  Mean meta noise:  best  F={mn_best_f:.4f}  worst F={mn_worst_f:.4f}")
 
-        comp, f_ends = meta_noise_monte_carlo(
-            idx, wc_best_seq, args.threshold, args.gate_time, args.mc_trials, args.seed)
+        # Monte Carlo under sampled meta-noise (best worst-case ordering)
+        np.random.seed(args.seed)
+        mc_kwargs = {**base, "fixed_target_index": idx, "meta_noise": True}
+        f_ends = analyze_noise_ceiling(mc_kwargs, wc_best_seq, args.mc_trials)
+        comp = float((f_ends > args.threshold).mean())
         print(f"  Meta-noise MC ({args.mc_trials} eps, worst-case-best ordering): "
               f"completion@{args.threshold:.2f} = {comp * 100:.1f}%  "
               f"F_end mean={f_ends.mean():.4f}  min={f_ends.min():.4f}")
@@ -286,6 +311,8 @@ def run_single_target_analysis(args):
 
 def main():
     parser = argparse.ArgumentParser(description="Noise ceiling analysis")
+    parser.add_argument("--gate_set", type=str, default="textbook",
+                        choices=["textbook", "ibm"])
     parser.add_argument("--amplitude_damping_rate", type=float, default=0.05)
     parser.add_argument("--dephasing_rate", type=float, default=0.02)
     parser.add_argument("--depolarizing_rate", type=float, default=0.01)
@@ -294,6 +321,8 @@ def main():
     parser.add_argument("--gate_time", type=float, default=0.1)
     parser.add_argument("--meta_noise", action="store_true")
     parser.add_argument("--num_trials", type=int, default=100)
+    parser.add_argument("--search_depth", type=int, default=6,
+                        help="Max circuit depth for the minimal-circuit search")
     parser.add_argument("--max_depth", type=int, default=10,
                         help="Test circuits up to this many gates to check for compensating sequences")
     parser.add_argument("--multi_bell", action="store_true",

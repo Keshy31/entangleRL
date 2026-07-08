@@ -82,6 +82,7 @@ python -m src.training.train --experiment ibm_multi_bell_meta_noise  # IBM capst
 # Analyze the noise ceiling before a noisy experiment
 python -m src.tools.noise_analysis
 python -m src.tools.noise_analysis --gate_set ibm   # brute-forces minimal native circuits
+python -m src.tools.noise_analysis --multi_bell --threshold 0.85   # per-target ceilings + threshold check
 
 # Roll out a trained checkpoint (greedy circuit, per-step stats, optional JSON dump)
 python -m src.tools.evaluate --checkpoint models/ibm_native/final.pt
@@ -184,7 +185,8 @@ See the [research analysis](docs/Guidebook%20for%20Reinforcement%20Learning%20in
 | Run | Setup | Outcome |
 |-----|-------|---------|
 | 6. Multi-Bell | 4 Bell targets, noiseless | One compositional policy, all 4 circuits at minimal depth (2/3/3/4), F=1.000 |
-| 7. Multi-Bell + meta-noise | 4 targets x randomized noise | 100% completion everywhere; **completion threshold acts as a circuit-depth regularizer** (0.80 tolerates sloppy circuits, 0.85 forces minimal depth) |
+| 7. Multi-Bell + meta-noise | 4 targets x randomized noise, threshold 0.80 | 100% completion under any noise draw, zero-shot to noiseless -- but PPO drifted to *alphabet-minimal* (3-gate vocabulary) rather than depth-minimal Ψ circuits |
+| 7b. Threshold 0.85 | Single-variable fix | Depth-minimal restored (2/3/3/4), noise-optimal gate ordering where ordering matters: **the completion threshold is the reward's de facto depth regularizer** |
 
 ### Phase 3: Hardware-Native Gate Sets -- IBM track (complete)
 
@@ -197,7 +199,7 @@ See the [research analysis](docs/Guidebook%20for%20Reinforcement%20Learning%20in
 
 ### Key Insight: Non-Monotonic Fidelity Landscapes
 
-The initial state |00⟩ has intrinsic fidelity 0.5 with the Bell target. The optimal path requires *reducing* fidelity to 0.25 (via Hadamard) before the entangling CNOT raises it to 1.0. Absolute rewards trap the agent at the 0.5 plateau. MGR solves this by only rewarding new fidelity records, making the dip cost-neutral. Two corollaries discovered later: the completion threshold doubles as a depth regularizer (Run 7), and MGR is blind to monotonically-improving gate splitting -- harmless when the split gates are free virtual rotations (Run 8).
+The initial state |00⟩ has intrinsic fidelity 0.5 with the Bell target. The optimal path requires *reducing* fidelity to 0.25 (via Hadamard) before the entangling CNOT raises it to 1.0. Absolute rewards trap the agent at the 0.5 plateau. MGR solves this by only rewarding new fidelity records, making the dip cost-neutral. Two corollaries discovered later: the completion threshold doubles as a depth regularizer (Runs 7/7b), and MGR is blind to monotonically-improving gate splitting -- harmless when the split gates are free virtual rotations (Run 8).
 
 ### Next: 3-Qubit GHZ Scaling
 
