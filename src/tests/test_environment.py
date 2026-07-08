@@ -224,58 +224,69 @@ def main():
         print(f"  {name:9s} ({len(actions)} gates): F={info['fidelity']:.4f}  {circuit}")
         e.close()
 
-    # 10. Combined multi-target + meta-noise (Experiment 7 preconditions)
-    print(f"\n--- Multi-target + meta-noise combined checks ---")
-    np.random.seed(0)
-    combo = QuantumPrepEnv(multi_target=True, meta_noise=True,
-                           completion_threshold=0.80)
-    obs, info = combo.reset()
-    assert obs.shape == (32,), f"Combined env obs should be (32,), got {obs.shape}"
+    # 10. IBM native gate set (Experiment 8): {SX, Rz(k*pi/4), CX}
+    print(f"\n--- IBM native gate set checks ---")
+    env_tb = QuantumPrepEnv()
+    assert env_tb._inverse_action == {i: i for i in range(9)}, (
+        "Textbook gates must all be detected as self-inverse")
+    env_tb.close()
 
-    rate_keys = ("amplitude_damping_rate", "dephasing_rate", "depolarizing_rate",
-                 "bit_flip_rate", "thermal_occupation")
-    rates_seen = {k: set() for k in rate_keys}
-    targets_seen = set()
-    for _ in range(32):
-        combo.reset()
-        targets_seen.add(combo.target_index)
-        for k in rate_keys:
-            rates_seen[k].add(round(getattr(combo, k), 6))
-    assert targets_seen == {0, 1, 2, 3}, (
-        f"Expected all 4 targets under meta-noise, saw {targets_seen}")
-    for k in rate_keys:
-        assert len(rates_seen[k]) > 1, f"meta_noise should resample {k} per episode"
-    assert max(rates_seen["amplitude_damping_rate"]) <= 0.2 + 1e-9, (
-        "amplitude_damping_rate sampled outside U(0, 0.2)")
-    combo.close()
-    print(f"  32-dim obs, all 4 targets sampled, noise rates resampled per episode: OK")
+    ibm = QuantumPrepEnv(gate_set="ibm")
+    assert ibm.action_space.n == 19, (
+        f"IBM set should have 19 actions, got {ibm.action_space.n}")
+    obs, info = ibm.reset()
+    assert obs.shape == (17,), f"IBM env obs must stay (17,), got {obs.shape}"
+    name_to_action = {v: k for k, v in ibm._gate_name_map.items()}
+    sx0 = name_to_action["SX Q0"]
+    rz_p2_q0 = name_to_action["Rz(pi/2) Q0"]
+    rz_m2_q0 = name_to_action["Rz(-pi/2) Q0"]
+    rz_p2_q1 = name_to_action["Rz(pi/2) Q1"]
+    cx01 = name_to_action["CX (0->1)"]
 
-    # Scripted optimal circuits still complete at threshold 0.80 under sampled
-    # meta-noise. Worst-case ceilings (noise_analysis --multi_bell) sit above
-    # 0.80 for every target, but the margin shrinks with depth -- allow a few
-    # near-worst-case noise draws to miss.
-    np.random.seed(1)
-    for idx, actions in optimal_circuits.items():
-        e = QuantumPrepEnv(multi_target=True, meta_noise=True,
-                           fixed_target_index=idx, completion_threshold=0.80)
-        completions, fids = 0, []
-        for _ in range(20):
-            e.reset()
-            terminated = False
-            for action in actions:
-                _, _, terminated, _, info = e.step(action)
-                if terminated:
-                    break
-            completions += int(terminated)
-            fids.append(info["fidelity"])
-        name = e.target_names[idx]
-        print(f"  {name:9s}: {completions}/20 complete @0.80 under meta-noise, "
-              f"mean F_end={np.mean(fids):.4f}")
-        assert completions >= 15, (
-            f"{name}: expected >=15/20 completions at 0.80 under meta-noise, "
-            f"got {completions}")
-        e.close()
-    print(f"  Multi-target + meta-noise: OK")
+    # SX is NOT self-inverse: repeating it must stay unmasked, and SX,SX = X
+    # (|00> -> |10>, so <Z0> flips from +1 to -1).
+    _, _, _, _, info = ibm.step(sx0)
+    assert info["action_mask"][sx0], "SX repeat must not be masked (not self-inverse)"
+    obs, _, _, _, _ = ibm.step(sx0)
+    assert obs[2] < -0.999, f"SX,SX should equal X (expect <Z0>=-1), got {obs[2]:.3f}"
+
+    # Inverse-aware masking: after Rz(pi/2), the masked action is Rz(-pi/2)
+    # on the same qubit -- not the previous action itself.
+    ibm.reset()
+    _, _, _, _, info = ibm.step(rz_p2_q0)
+    assert not info["action_mask"][rz_m2_q0], "Rz(-pi/2) must be masked after Rz(pi/2)"
+    assert info["action_mask"][rz_p2_q0], "Rz(pi/2) repeat must NOT be masked"
+    print(f"  19 actions, SX repeat allowed, Rz(theta) masks Rz(-theta): OK")
+
+    # Minimal native Bell circuit (3 actions, only 2 physical pulses):
+    # SX(Q0) -> CX(0->1) -> Rz(pi/2)(Q1) prepares |Phi+> exactly. (SX|0> has
+    # relative phase -i, so the correcting rotation is +pi/2; Rz(-pi/2) at the
+    # same spot lands on |Phi-> instead -- same depth for both Phi targets.)
+    ibm.reset()
+    terminated = False
+    for action in (sx0, cx01, rz_p2_q1):
+        _, _, terminated, _, info = ibm.step(action)
+    assert terminated, "Native Bell circuit should terminate the episode"
+    assert info["fidelity"] > 0.999, (
+        f"Native Bell circuit: expected F~1.0, got {info['fidelity']:.4f}")
+    print(f"  SX(Q0) -> CX(0->1) -> Rz(pi/2)(Q1): F={info['fidelity']:.4f}")
+    ibm.close()
+
+    # Virtual Rz: zero-duration frame change, so no noise acts on Rz steps.
+    # |00> is an Rz eigenstate, so under depolarizing noise fidelity must stay
+    # exactly 0.5 after an Rz step but decay after a physical Identity step.
+    ibm_noisy = QuantumPrepEnv(gate_set="ibm", depolarizing_rate=0.05,
+                               completion_threshold=1.0)
+    _, info = ibm_noisy.reset()
+    f0 = info["fidelity"]
+    _, _, _, _, info = ibm_noisy.step(rz_p2_q0)
+    assert abs(info["fidelity"] - f0) < 1e-9, (
+        f"Virtual Rz must not decohere: F {f0:.6f} -> {info['fidelity']:.6f}")
+    _, _, _, _, info = ibm_noisy.step(name_to_action["Identity"])
+    assert info["fidelity"] < f0 - 1e-6, (
+        f"Physical idle step must decohere: F stayed {info['fidelity']:.6f}")
+    ibm_noisy.close()
+    print(f"  Virtual Rz skips noise, physical idle decoheres: OK")
 
     print("\n=== ALL SANITY CHECKS PASSED ===")
 

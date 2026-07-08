@@ -539,22 +539,40 @@ Phase 3 (next): Hardware relevance
 
 ### Experiment 8: Hardware-Native Gate Sets
 
-**Status**: Next up (Phase 3)
+**Status**: IBM track COMPLETE 2026-06-10 -- noiseless (Run 8), fixed noise (Run 8b), 4-target conditional (Run 8c), multi-Bell + meta-noise capstone (Run 8d). IonQ (Rxx discretization) and Google (Phased-XZ) deferred to a future date; next experiment is the 3-qubit GHZ scaling test (Experiment 9).
 **Goal**: Replace the textbook gate set with hardware-specific native gates.
 
 Real quantum processors don't run {H, X, Z, CNOT}. Each vendor has a native gate set:
 
 | Vendor | Native gates | Notes |
 |---|---|---|
-| IBM (Eagle/Heron) | √X (SX), Rz(θ), CX | Rz is virtual (zero-cost); SX and CX are physical |
-| Google (Sycamore) | √iSWAP, Phased-XZ, CZ | Different entangling gate entirely |
-| IonQ (trapped ion) | Rxx(θ) (Molmer-Sorensen), Rz, Ry | All-to-all connectivity |
+| IBM (Eagle/Heron) | √X (SX), Rz(θ), CX | Rz is virtual (zero-cost); SX and CX are physical. **Implemented.** |
+| Google (Sycamore) | √iSWAP, Phased-XZ, CZ | Phased-XZ has 3 continuous params -- messiest to discretize. Future. |
+| IonQ (trapped ion) | Rxx(θ) (Molmer-Sorensen), Rz, Ry | Single-param Rxx, all-to-all connectivity. Future. |
 
-The environment's `_create_gate_maps()` is already a configurable dictionary. Swapping gate sets is configuration, not architecture. The interesting challenge is **Rz(θ)**: it introduces a continuous parameter, requiring either:
-- Discretize angles (e.g., 8 or 16 bins) -- keeps the PPO setup identical
-- Hybrid discrete-continuous action space -- more elegant, bigger RL change
+#### What's in place (env + tooling, 2026-06-10)
 
-The Bell state in IBM native gates requires 4 physical gates: `Rz(π/2) → SX → Rz(π/2) → CX`. The agent would need to discover this non-obvious decomposition from scratch.
+- **`gate_set` env parameter** (`"textbook"` default, `"ibm"`): the IBM set is 19 actions -- SX on each qubit, Rz(kπ/4) for the 7 nonzero multiples of π/4 on each qubit, CX both directions, Identity.
+- **Virtual Rz**: on IBM hardware Rz is a software frame change with zero duration and zero error. The env honors this: Rz actions skip the per-step noise evolution entirely. Physical gates (SX, CX, Identity-as-idle) decohere as before.
+- **Generalized action masking**: the old rule (block the previous action; valid only because every textbook gate is self-inverse) is replaced by inverse-aware masking. The env auto-detects, up to global phase, which action undoes which (`U_b·U_a ∝ I`): textbook behavior is unchanged ({a: a}), Rz(θ) masks Rz(-θ), and SX masks *nothing* -- repeating it is legal and useful (SX² = X).
+- **`noise_analysis` generalized**: brute-force minimal-circuit search (iterative deepening over the gate set, respecting masking) replaces the hardcoded H→CNOT path; works for any gate set. Textbook regression reproduces the Run 4 ceiling exactly (0.9834, both H→CNOT variants).
+- **Presets in `train.py`** -- one per completed run, so every documented result is reproducible with a single flag: `ibm_native` (Run 8), `ibm_noisy` (Run 8b), `ibm_multi_bell` (Run 8c), `ibm_multi_bell_meta_noise` (Run 8d). E.g. `python -m src.training.train --experiment ibm_native`.
+- **Fidelity hardened for native gates**: smoke-testing the IBM set crashed a vectorized worker with NaNs inside `qutip.fidelity` -- its matrix square root is numerically fragile on pure-state (singular) density matrices once the set's irrational phases (π/4 rotations, SX) accumulate float drift over long random episodes. The env now computes F² = Tr(ρσ) directly whenever the target is pure (always true for the built-in targets): exact, faster (no per-step eigendecompositions), and NaN-free. The textbook set's ±1/√2 entries never triggered this, which is why 3M+ steps of Phase 1-2 training ran clean.
+
+#### Pre-experiment analysis (`noise_analysis --gate_set ibm`, Run 4 noise rates)
+
+| Metric | Value |
+|---|---|
+| Minimal Bell circuit | **3 actions, only 2 physical pulses** (6 variants) |
+| Example | SX(Q0) → CX(0→1) → Rz(π/2) (either qubit), or Rz(π/2) between SX and CX |
+| Noise ceiling | **0.9834 -- identical to textbook** (virtual Rz costs nothing) |
+| Suggested threshold | 0.95 noiseless / 0.93 under Run 4 noise |
+
+Two structural surprises vs the original plan: (1) the expected 4-physical-gate decomposition `Rz(π/2) → SX → Rz(π/2) → CX` is *not* minimal -- exploiting SX's phase convention, 2 physical pulses suffice, so the native Bell prep is exactly as noise-cheap as the textbook one; (2) |Φ-⟩ costs the same depth as |Φ+⟩ in the IBM basis (the final Rz just flips sign: +π/2 → Φ+, -π/2 → Φ-), unlike textbook where Φ- needs an extra Z.
+
+Both pre-run watch items resolved by Run 8: convergence took ~100K steps (~2.5x Run 3's ~40K, as expected for 19 actions and a deeper optimum), and the agent avoids SX-loops unprompted even though masking no longer forbids repeats.
+
+**Next**: Experiment 9 (3-qubit GHZ) -- the n-qubit refactor should be designed so gate sets and (at 3+ qubits) device connectivity constraints compose with it. IonQ/Google sets resume afterward.
 
 **Framing**: "Device-agnostic RL circuit compiler validated on IBM, Google, and IonQ gate sets." This is vendor-neutral and demonstrates the architecture generalizes beyond any single hardware platform.
 

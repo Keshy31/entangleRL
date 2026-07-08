@@ -35,9 +35,17 @@ class QuantumPrepEnv(gymnasium.Env):
         episode end, per-target keys: final_fidelity_{name},
         episode_completed_{name}, episode_length_{name}.
 
-    Action Space: Discrete(9)
-        0: H on Q0,  1: H on Q1,  2: X on Q0,  3: X on Q1,
-        4: Z on Q0,  5: Z on Q1,  6: CNOT(0->1), 7: CNOT(1->0), 8: Identity
+    Action Space: Discrete(len(gate set)), selected via gate_set:
+        "textbook" (default, 9 actions):
+            0: H on Q0,  1: H on Q1,  2: X on Q0,  3: X on Q1,
+            4: Z on Q0,  5: Z on Q1,  6: CNOT(0->1), 7: CNOT(1->0), 8: Identity
+        "ibm" (19 actions, Eagle/Heron native basis {SX, Rz(theta), CX}):
+            0: SX on Q0,  1: SX on Q1,
+            2-8:   Rz(theta) on Q0, theta in {pi/4, pi/2, 3pi/4, pi, -3pi/4, -pi/2, -pi/4}
+            9-15:  Rz(theta) on Q1, same angles
+            16: CX(0->1), 17: CX(1->0), 18: Identity
+            Rz gates are *virtual* (zero-duration software frame changes on
+            IBM hardware): they skip the per-step noise evolution.
 
     Reward (Moving-Goalpost + Completion Bonus):
         If F_t > F_max:  reward = F_t - F_max, then F_max = F_t
@@ -45,9 +53,12 @@ class QuantumPrepEnv(gymnasium.Env):
         If F_t > completion_threshold: reward += 5.0 (completion bonus, episode terminates)
 
     Dynamic Action Masking:
-        All gates in the action set are self-inverse (H²=X²=Z²=CNOT²=I²=I).
-        The immediately preceding action is masked to prevent the agent from
-        undoing its last gate or stalling with repeated Identity.
+        After each gate, the single action that would exactly undo it (its
+        inverse within the gate set, up to global phase) is masked. Every
+        textbook gate is self-inverse (H²=X²=Z²=CNOT²=I²=I), so there the
+        masked action is the previous action itself. For Rz(theta) the mask
+        falls on Rz(-theta); gates whose inverse is not in the set (e.g. SX,
+        since SX^dagger is not an action) leave nothing masked.
 
     Info dict:
         Per-step: fidelity, max_fidelity, steps, entanglement, episode_return,
@@ -73,6 +84,7 @@ class QuantumPrepEnv(gymnasium.Env):
         target_state=None,
         max_steps=50,
         render_mode=None,
+        gate_set="textbook",
         gate_time=0.1,
         amplitude_damping_rate=0.0,
         dephasing_rate=0.0,
@@ -87,19 +99,25 @@ class QuantumPrepEnv(gymnasium.Env):
     ):
         self.multi_target = multi_target
         self.fixed_target_index = fixed_target_index
+        self.num_qubits = num_qubits
+        self.gate_set = gate_set
+
+        # --- Gate Maps (these define the action space) ---
+        self._gate_map, self._gate_name_map, self._virtual_actions = self._create_gate_maps()
+        self._inverse_action = self._compute_inverse_actions()
+
         obs_dim = 32 if multi_target else 17
         self.observation_space = spaces.Box(
             low=-1.0, high=1.0, shape=(obs_dim,), dtype=np.float32
         )
-        self.action_space = spaces.Discrete(9)
-       
+        self.action_space = spaces.Discrete(len(self._gate_map))
+
         # Store seed if needed (e.g., for RNG in env)
         self.seed = seed
         if self.seed is not None:
             np.random.seed(self.seed)
-       
+
         # Core environment parameters
-        self.num_qubits = num_qubits
         self.max_steps = max_steps
        
         # --- Noise Parameters ---
@@ -142,9 +160,14 @@ class QuantumPrepEnv(gymnasium.Env):
         else:
             # Ensure target is a density matrix
             self.target_state = target_state if target_state.isoper else qutip.ket2dm(target_state)
-           
-        # --- Gate Maps ---
-        self._gate_map, self._gate_name_map = self._create_gate_maps()
+
+        # All built-in targets are pure, which lets fidelity be computed as a
+        # plain trace (see _fidelity_sq). Detected once here.
+        targets = self.target_states if self.multi_target else [self.target_state]
+        self._target_pure = all(
+            abs((t * t).tr().real - 1.0) < 1e-9 for t in targets
+        )
+
         self.current_state = None
         self.current_step = None
         self.last_fidelity = None
@@ -183,44 +206,108 @@ class QuantumPrepEnv(gymnasium.Env):
         self.bloch.vector_color = ['r', 'g']
        
     def _create_gate_maps(self):
-        """Creates the mapping from action index to a QuTiP gate operator and its name."""
+        """Creates the action-index -> (QuTiP gate, name) maps for the configured gate set.
+
+        Returns (gate_map, gate_name_map, virtual_actions). Virtual actions
+        model IBM's Rz: a software frame change with zero physical duration,
+        so the per-step noise evolution is skipped when one is applied.
+        """
         if self.num_qubits != 2:
             raise NotImplementedError("Gate map is only implemented for 2 qubits.")
-       
-        # Single qubit gates need to be tensored with Identity for the other qubit
-        h_0 = qutip.tensor(gates.hadamard_transform(), qutip.qeye(2))
-        h_1 = qutip.tensor(qutip.qeye(2), gates.hadamard_transform())
-        x_0 = qutip.tensor(qutip.sigmax(), qutip.qeye(2))
-        x_1 = qutip.tensor(qutip.qeye(2), qutip.sigmax())
-        z_0 = qutip.tensor(qutip.sigmaz(), qutip.qeye(2))
-        z_1 = qutip.tensor(qutip.qeye(2), qutip.sigmaz())
-       
-        # Two-qubit gates
+
+        eye = qutip.qeye(2)
+        # Two-qubit gates (shared by all gate sets)
         cnot_01 = gates.cnot()
         # To get CNOT with control=1 and target=0, we sandwich a standard
         # CNOT with SWAP gates.
         swap_gate = gates.swap()
         cnot_10 = swap_gate * cnot_01 * swap_gate
-        # Identity gate
-        identity = qutip.tensor(qutip.qeye(2), qutip.qeye(2))
-       
-        gate_map = {
-            0: h_0, 1: h_1, 2: x_0, 3: x_1, 4: z_0, 5: z_1,
-            6: cnot_01, 7: cnot_10, 8: identity
-        }
-        gate_name_map = {
-            0: "Hadamard Q0",
-            1: "Hadamard Q1",
-            2: "Pauli-X Q0",
-            3: "Pauli-X Q1",
-            4: "Pauli-Z Q0",
-            5: "Pauli-Z Q1",
-            6: "CNOT (0->1)",
-            7: "CNOT (1->0)",
-            8: "Identity",
-        }
-        return gate_map, gate_name_map
-    
+        identity = qutip.tensor(eye, eye)
+
+        if self.gate_set == "textbook":
+            h = gates.hadamard_transform()
+            gate_map = {
+                0: qutip.tensor(h, eye),
+                1: qutip.tensor(eye, h),
+                2: qutip.tensor(qutip.sigmax(), eye),
+                3: qutip.tensor(eye, qutip.sigmax()),
+                4: qutip.tensor(qutip.sigmaz(), eye),
+                5: qutip.tensor(eye, qutip.sigmaz()),
+                6: cnot_01, 7: cnot_10, 8: identity,
+            }
+            gate_name_map = {
+                0: "Hadamard Q0",
+                1: "Hadamard Q1",
+                2: "Pauli-X Q0",
+                3: "Pauli-X Q1",
+                4: "Pauli-Z Q0",
+                5: "Pauli-Z Q1",
+                6: "CNOT (0->1)",
+                7: "CNOT (1->0)",
+                8: "Identity",
+            }
+            return gate_map, gate_name_map, frozenset()
+
+        if self.gate_set == "ibm":
+            # IBM Eagle/Heron native basis {SX, Rz(theta), CX}. SX and CX are
+            # physical pulses; Rz is virtual (zero duration, zero error).
+            # Angles are discretized to the nonzero multiples of pi/4.
+            sx = qutip.Qobj(0.5 * np.array([[1 + 1j, 1 - 1j],
+                                            [1 - 1j, 1 + 1j]]))
+
+            def rz(theta):
+                return qutip.Qobj(np.diag([np.exp(-1j * theta / 2),
+                                           np.exp(1j * theta / 2)]))
+
+            angle_labels = [
+                (np.pi / 4, "pi/4"), (np.pi / 2, "pi/2"),
+                (3 * np.pi / 4, "3pi/4"), (np.pi, "pi"),
+                (-3 * np.pi / 4, "-3pi/4"), (-np.pi / 2, "-pi/2"),
+                (-np.pi / 4, "-pi/4"),
+            ]
+            gate_map = {0: qutip.tensor(sx, eye), 1: qutip.tensor(eye, sx)}
+            gate_name_map = {0: "SX Q0", 1: "SX Q1"}
+            for q in (0, 1):
+                for j, (theta, label) in enumerate(angle_labels):
+                    a = 2 + q * len(angle_labels) + j
+                    op = rz(theta)
+                    gate_map[a] = qutip.tensor(op, eye) if q == 0 else qutip.tensor(eye, op)
+                    gate_name_map[a] = f"Rz({label}) Q{q}"
+            n = len(gate_map)
+            gate_map[n], gate_name_map[n] = cnot_01, "CX (0->1)"
+            gate_map[n + 1], gate_name_map[n + 1] = cnot_10, "CX (1->0)"
+            gate_map[n + 2], gate_name_map[n + 2] = identity, "Identity"
+            virtual = frozenset(
+                a for a, name in gate_name_map.items() if name.startswith("Rz")
+            )
+            return gate_map, gate_name_map, virtual
+
+        raise ValueError(
+            f"Unknown gate_set {self.gate_set!r} (expected 'textbook' or 'ibm')")
+
+    def _compute_inverse_actions(self):
+        """For each action, find the in-set action that exactly undoes it, if any.
+
+        Action b undoes action a when U_b @ U_a equals the identity up to a
+        global phase (unobservable on density matrices). Every textbook gate
+        is self-inverse, so there this reduces to {a: a}; in the IBM set
+        Rz(theta) maps to Rz(-theta) and SX has no in-set inverse. Used for
+        dynamic action masking.
+        """
+        mats = {a: g.full() for a, g in self._gate_map.items()}
+        dim = next(iter(mats.values())).shape[0]
+        eye = np.eye(dim)
+        inverse = {}
+        for a, u_a in mats.items():
+            for b, u_b in mats.items():
+                m = u_b @ u_a
+                phase = m[0, 0]
+                if abs(abs(phase) - 1.0) < 1e-9 and np.allclose(m, phase * eye, atol=1e-9):
+                    inverse[a] = b
+                    break
+        return inverse
+
+
     def reset(self, seed=None, options=None):
         """Resets the environment for a new episode."""
         if seed is not None:
@@ -244,10 +331,7 @@ class QuantumPrepEnv(gymnasium.Env):
         self.last_action = None
         self.episode_return = 0.0
 
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", LinAlgWarning)
-            self.last_fidelity = qutip.fidelity(self.current_state, self.target_state) ** 2
-
+        self.last_fidelity = self._fidelity_sq()
         self.max_fidelity = self.last_fidelity
        
         observation = self._get_obs()
@@ -258,17 +342,23 @@ class QuantumPrepEnv(gymnasium.Env):
     def step(self, action):
         """Executes one time step by applying a quantum gate.
 
-        Dynamic action masking: all gates in the action set are self-inverse,
-        so repeating the previous action would undo it (equivalent to Identity).
-        We enforce this by skipping the gate application when the agent repeats
-        its last action, counting it as a wasted step.
+        Dynamic action masking: the action that would exactly undo the
+        previous gate (its in-set inverse, up to global phase) is blocked.
+        For self-inverse gates that is the previous action itself. We enforce
+        this by skipping the gate application when the agent plays a blocked
+        action, counting it as a wasted step.
         """
-        apply_gate = (action != self.last_action)
+        blocked = None if self.last_action is None else self._inverse_action.get(self.last_action)
+        apply_gate = (blocked is None) or (action != blocked)
         self.last_action = action
 
         if apply_gate:
             gate = self._gate_map[action]
             self.current_state = gate * self.current_state * gate.dag()
+        # Virtual gates (IBM Rz frame changes) take zero physical time, so no
+        # decoherence acts during them. Blocked/no-op steps still idle under
+        # noise like any other wasted step.
+        gate_is_virtual = apply_gate and action in self._virtual_actions
         # --- Apply Noise using mesolve ---
         c_ops = []
        
@@ -311,7 +401,7 @@ class QuantumPrepEnv(gymnasium.Env):
                 op_list[i] = qutip.sigmax()
                 c_ops.append(np.sqrt(gamma / 2) * qutip.tensor(op_list))
        
-        if len(c_ops) > 0:
+        if len(c_ops) > 0 and not gate_is_virtual:
             # Evolve under noise for a short time with no Hamiltonian
             h_null = qutip.qzero(self.current_state.dims[0])
             tlist = [0, self.gate_time]
@@ -320,7 +410,7 @@ class QuantumPrepEnv(gymnasium.Env):
         self.current_step += 1
        
         # --- Moving-Goalpost Reward (MGR) ---
-        current_fidelity = qutip.fidelity(self.current_state, self.target_state) ** 2
+        current_fidelity = self._fidelity_sq()
         self.last_fidelity = current_fidelity
 
         if current_fidelity > self.max_fidelity:
@@ -377,6 +467,21 @@ class QuantumPrepEnv(gymnasium.Env):
             for p1 in paulis:
                 self._two_qubit_paulis.append(qutip.tensor(p0, p1))
 
+    def _fidelity_sq(self):
+        """Squared fidelity F^2 between the current state and the target.
+
+        For a pure target sigma, F^2 = Tr(rho sigma) -- exact and free of
+        qutip.fidelity's matrix square root, which can emit NaNs on
+        numerically drifted singular (pure-state) density matrices (seen
+        after long random circuits with the IBM gate set's irrational
+        phases). The general Uhlmann formula is kept for mixed targets.
+        """
+        if self._target_pure:
+            return float((self.current_state * self.target_state).tr().real)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", LinAlgWarning)
+            return qutip.fidelity(self.current_state, self.target_state) ** 2
+
     def _pauli_expectations(self, rho):
         """15-dim Pauli expectation vector (6 single-qubit + 9 correlators) for a state."""
         vals = np.empty(15, dtype=np.float32)
@@ -417,7 +522,9 @@ class QuantumPrepEnv(gymnasium.Env):
 
         mask = np.ones(self.action_space.n, dtype=bool)
         if self.last_action is not None:
-            mask[self.last_action] = False
+            blocked = self._inverse_action.get(self.last_action)
+            if blocked is not None:
+                mask[blocked] = False
         info["action_mask"] = mask
 
         return info
