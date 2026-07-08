@@ -353,11 +353,270 @@ Mixed-target eval (20 episodes, random targets): 100% completion, F_end = 1.0000
 
 ---
 
+### Run 7: `multi_bell_meta_noise` + `multi_bell_meta_noise_t85` (Phase 2 Capstone)
+
+**Date**: 2026-06-10
+**Goal**: Combine multi-target generalization with domain-randomized noise -- a single policy that prepares any Bell state under any noise regime.
+
+Two 1M-step runs, identical except for the completion threshold: first at **0.80** (`multi_bell_meta_noise`), then re-run at **0.85** (`multi_bell_meta_noise_t85`) after the 0.80 run converged to suboptimal-depth Ψ circuits. Launched via CLI overrides; the winning t85 config is now captured as the `multi_bell_meta_noise` preset in `train.py`.
+
+| Parameter | Value | Change from Run 6 |
+|---|---|---|
+| multi_target | True | Same |
+| meta_noise | **True** (same U-ranges as Run 5) | Was False |
+| completion_threshold | **0.80, then 0.85** | Was 0.95 |
+| total_timesteps | **1M** | Was 500K |
+| checkpoint_interval | 25K | Was 10K |
+| PPO hyperparams | unchanged (Adam 3e-4, gamma 0.95, ent_coef 0.05, 8 epochs, hidden 128, seed 42) | Same |
+
+**Result**: **Full success at threshold 0.85** -- 100% completion on all four targets at minimal depth (2/3/3/4) under per-episode randomized noise. The 0.80 run also reaches 100% completion everywhere, but settles on 5/6-gate Ψ circuits (see the threshold finding below).
+
+Per-target episode length / completion over training (t85, end-of-episode metrics):
+
+| Step | Entropy | \|Φ+⟩ | \|Φ-⟩ | \|Ψ+⟩ | \|Ψ-⟩ |
+|---|---|---|---|---|---|
+| 2K | 2.20 | 36.5 / 33% | 43.9 / 14% | 40.4 / 23% | 41.2 / 21% |
+| 63K | 2.07 | 24.7 / 54% | 39.9 / 24% | 32.5 / 40% | 40.7 / 21% |
+| 126K | 1.35 | 3.5 / 97% | 6.0 / 94% | 7.9 / 91% | 15.1 / 80% |
+| 200K | 0.53 | 2.0 / 100% | 3.1 / 100% | 3.0 / 100% | 4.5 / 99% |
+| 335K | 0.40 | 2.0 / 100% | 3.0 / 100% | 3.0 / 100% | 4.0 / 100% |
+| 1M | 0.49 | 2.0 / 100% | 3.0 / 100% | 3.0 / 100% | 4.0 / 100% |
+
+All four targets reach 100% completion by ~200K steps (vs ~102K noiseless in Run 6) and lock in minimal depths by ~335K -- roughly 2x slower than noiseless multi-target, with the same depth-ordered convergence (Φ+ first, Ψ- last).
+
+#### Greedy rollouts (t85, noise from config, 20 mixed episodes)
+
+100% completion, F_end = 0.956 +/- 0.021, mean length 3.1 -- every episode at minimal depth:
+
+| Target | Discovered circuit | Depth | F at termination (TB, end of training) |
+|---|---|---|---|
+| \|Φ+⟩ | H(Q0) → CNOT(0→1) | 2 (optimal) | 0.960 |
+| \|Φ-⟩ | H(Q0) → CNOT(0→1) → Z(Q0) | 3 (optimal) | 0.939 |
+| \|Ψ+⟩ | X(Q1) → H(Q0) → CNOT(0→1) | 3 (optimal) | 0.954 |
+| \|Ψ-⟩ | X(Q1) → CNOT(1→0) → H(Q1) → CNOT(1→0) | 4 (optimal) | 0.946 |
+
+Note the Ψ- circuit: it is *not* Run 6's X-prefix/Z-suffix family but a genuinely different minimal-depth decomposition (one of the 48 optimal Ψ- circuits). Different seeds/configs land on different members of the optimal set.
+
+#### Key finding: the completion threshold is a circuit-depth regularizer
+
+The t80 run converged to a strikingly different policy for the Ψ targets:
+
+| Variant | Threshold | \|Ψ+⟩ circuit | \|Ψ-⟩ circuit | F_end Ψ+ / Ψ- |
+|---|---|---|---|---|
+| t80 | 0.80 | H(Q1) → CN(1→0) → H(Q1) → CN(1→0) → H(Q1) (**5 gates**) | same + Z(Q0) (**6 gates**) | 0.90 / 0.88 |
+| t85 | 0.85 | X(Q1) → H(Q0) → CNOT(0→1) (**3 gates**) | X(Q1) → CN(1→0) → H(Q1) → CN(1→0) (**4 gates**) | 0.95 / 0.95 |
+
+The t80 Ψ circuits are the Φ+ motif -- alternating H(Q1)/CNOT(1→0) -- simply *continued for more steps* until the state happens to pass through Ψ+. With 0.80 leaving ~0.1 of slack below the per-episode noise ceiling, this low-complexity policy (one two-action loop reused for every target, plus a phase suffix) still clears the bar, and MGR's tiny -0.01 step penalty is too weak to push further. Raising the threshold to 0.85 removes the slack: the 5/6-gate circuits' terminal fidelity (mean ~0.90, worse on bad noise draws) stops reliably clearing the threshold, and the agent is forced to find the higher-ceiling minimal circuits.
+
+**Practical rule**: set `completion_threshold` as close to the worst-case noise ceiling as completion reliability allows. The gap between threshold and ceiling is depth slack the agent may spend on simpler-to-represent but longer circuits.
+
+**Other findings**:
+- **Answer to this experiment's key question**: noise does NOT make different targets favor different circuit strategies -- the shortest circuit family remains optimal under every noise regime (less decoherence exposure). But the agent only *finds* it when the threshold is tight.
+- explained_variance plateaus at ~0.66 (t85), essentially the Run 6 multi-target value -- unobserved noise randomization adds little on top of the value-prediction difficulty that target multiplicity already causes (t80: ~0.58).
+- Entropy plateaus at ~0.45-0.50, matching Run 6's conditional-policy signature.
+- Phase 2 is complete: one small MLP (hidden 128) is a noise-robust conditional compiler for all 4 Bell states.
+
+**Models**: `models/multi_bell_meta_noise/final.pt`, `models/multi_bell_meta_noise_t85/final.pt` (+ checkpoints at 25K intervals)
+**Configs**: `models/multi_bell_meta_noise*/config.json`
+**TensorBoard**: `logs/tensorboard/multi_bell_meta_noise/`, `logs/tensorboard/multi_bell_meta_noise_t85/`
+
+---
+
+### Run 8: `ibm_native` (First Hardware-Native Gate Set)
+
+**Date**: 2026-06-10
+**Goal**: First Phase-3 run -- discover Bell-state preparation from scratch in IBM's native basis {SX, Rz(kπ/4), CX}, noiseless. 19 actions, virtual Rz, inverse-aware masking (SX repeats legal).
+
+| Parameter | Value | Change from Run 3 |
+|---|---|---|
+| gate_set | **ibm** (19 actions, 14 virtual) | Was textbook (9) |
+| completion_threshold | 0.95 | Same |
+| total_timesteps | **300K** | Was 100K |
+| Noise | None | Same |
+| PPO hyperparams | unchanged (Adam 3e-4, gamma 0.95, ent_coef 0.05, 8 epochs, hidden 128, seed 42) | Same |
+
+**Result**: **Full success** -- 100% completion at F=1.000, converged by ~100K steps.
+
+| Step | F_end | Completion | Episode length | Entropy | explained_var |
+|---|---|---|---|---|---|
+| 2K | 0.350 | 18% | 42.8 | 2.94 | 0.00 |
+| 26K | 0.621 | 44% | 33.9 | 2.79 | 0.28 |
+| 51K | 0.984 | 97% | 6.5 | 1.80 | 0.73 |
+| 102K | 1.000 | 100% | 4.0 | 0.76 | 0.90 |
+| 301K | 1.000 | 100% | 4.0 | 0.80 | 1.00 |
+
+Convergence is ~2.5x slower than textbook Run 3 (~100K vs ~40K steps to stable) -- consistent with 19 vs 9 actions and a deeper minimal circuit. The agent learned without noise-analysis hints that SX-loops are wasted (no SX⁴ stalling in converged rollouts) despite masking no longer forbidding repeats.
+
+#### Discovered circuit (greedy, F=1.0000 every episode)
+
+```
+SX(Q0) -> CX(0->1) -> Rz(pi/4)(Q1) -> Rz(pi/4)(Q1)
+```
+
+4 actions -- but only **2 physical pulses**, the provable minimum. Instead of the single Rz(π/2) phase correction (the 3-action optimum from `noise_analysis`), the agent **splits the rotation into two π/4 steps**. Sampled rollouts show it kept a whole equivalence family alive (12/12 at F=1.000, length 4): the two π/4 rotations land on either qubit in any order (Q1+Q1, Q1+Q0, Q0+Q1 all observed) -- only the total accumulated phase matters.
+
+#### Key finding: MGR is blind to monotone gate-splitting
+
+After SX→CX the fidelity is 0.5 with relative phase -i; each Rz(θ) moves F to (1+sin θ_total)/2, so *both* π/4 steps set new fidelity records (0.5 → 0.854 → 1.0). MGR's -0.01 step penalty only fires on non-improving steps, so the 4-action circuit collects exactly the same undiscounted return (+5.48) as the 3-action one. The only pressure toward 3 actions is the γ=0.95 discount on the completion bonus -- and the constant entropy bonus (ent_coef 0.05) pushes the other way, favoring the *larger* equivalence family of split-rotation circuits. Net: the agent is physically optimal (2 pulses) but spends one extra virtual action.
+
+This is the noiseless twin of Run 7's threshold finding: **MGR optimizes fidelity records, not depth**. Where Run 7 showed threshold slack buys sloppy *physical* circuits, Run 8 shows that monotonically-improving *virtual* padding is entirely free. Since Rz really is free on IBM hardware (zero duration, zero error -- the noise ceiling of the 3- and 4-action circuits is identical), this is arguably correct behavior, not a failure. If strict action-count minimality ever matters, the fix is a penalty that also prices improving steps (or pricing only physical gates).
+
+**Models**: `models/ibm_native/final.pt` (+ checkpoints at 10K intervals)
+**Config**: `models/ibm_native/config.json`
+**TensorBoard**: `logs/tensorboard/ibm_native/`
+
+---
+
+### Run 8b: `ibm_noisy` (IBM Native + Fixed Noise)
+
+**Date**: 2026-06-10
+**Goal**: The Run 4 noise regime on the IBM native basis. Threshold 0.93 per `noise_analysis --gate_set ibm` (measured ceiling 0.9834, identical to textbook since Rz is virtual).
+
+| Parameter | Value | Change from Run 8 |
+|---|---|---|
+| amplitude_damping / dephasing / depolarizing | 0.05 / 0.02 / 0.01 (gate_time 0.1) | Was 0 |
+| completion_threshold | **0.93** | Was 0.95 |
+| total_timesteps | 300K | Same |
+
+**Result**: **Full success** -- greedy policy sits on the noise ceiling exactly: F_end = 0.9834 +/- 0.0000, 100% completion, 4 actions / 2 physical pulses.
+
+| Step | F_end | Completion | Episode length | Entropy | explained_var |
+|---|---|---|---|---|---|
+| 2K | 0.367 | 14% | 44.9 | 2.94 | -0.06 |
+| 26K | 0.602 | 44% | 33.7 | 2.86 | 0.23 |
+| 51K | 0.965 | 97% | 6.4 | 1.63 | 0.77 |
+| 75K | 0.983 | 100% | 4.0 | 0.74 | 0.93 |
+| 301K | 0.983 | 100% | 4.0 | 0.81 | 1.00 |
+
+Greedy circuit: `SX(Q1) -> CX(1->0) -> Rz(pi/4)(Q0) -> Rz(pi/4)(Q0)` -- the mirror-symmetric variant of Run 8's Q0-first circuit (which variant wins the argmax is seed/run dependent, as in the textbook runs).
+
+**Findings**:
+- **Noise does not slow learning in the native basis**: 100% completion by 75K steps, essentially the same curve as noiseless Run 8 -- the textbook-set pattern (Run 4 vs Run 3) carries over.
+- **Virtual Rz is empirically noise-free**: the sampled policy uses all four Rz placements (Q0Q0, Q1Q1, Q0Q1, Q1Q0) and every variant lands on 0.9834 exactly. Only the 2 physical pulses pay decoherence; the split-Rz habit from Run 8 persists at zero cost.
+- The fidelity std of 0.0000 across episodes reflects deterministic Lindblad noise (fixed rates); explained_variance correspondingly reaches ~1.0.
+
+**Models**: `models/ibm_noisy/final.pt` (+ checkpoints at 10K intervals)
+**Config**: `models/ibm_noisy/config.json`
+**TensorBoard**: `logs/tensorboard/ibm_noisy/`
+
+---
+
+### Run 8c: `ibm_multi_bell` (Conditional Compiler on Native Gates)
+
+**Date**: 2026-06-10
+**Goal**: Run 6's 4-target conditional policy, on the IBM native basis. Noiseless, threshold 0.95, 500K steps, 32-dim obs; same PPO hyperparams as every run since Run 3.
+
+#### Pre-experiment analysis (brute force per target)
+
+| Target | Min depth (actions) | Physical pulses | # minimal circuits |
+|---|---|---|---|
+| \|Φ+⟩ | 3 | 2 | 6 |
+| \|Φ-⟩ | 3 | 2 | 6 |
+| \|Ψ+⟩ | 5 | 4 | 92 |
+| \|Ψ-⟩ | 5 | 4 | 66 |
+
+Native-basis structure inverts the textbook cost model: the ± phase variants are *free* (the final Rz flips sign), while the Ψ bit-flip targets cost +2 physical pulses (X must be built as SX·SX).
+
+**Result**: **Full success** -- 100% completion at F=1.0000 on all four targets, every greedy circuit at minimal *physical* depth (2/2/4/4 pulses).
+
+Per-target episode length / completion over training:
+
+| Step | Entropy | \|Φ+⟩ | \|Φ-⟩ | \|Ψ+⟩ | \|Ψ-⟩ |
+|---|---|---|---|---|---|
+| 2K | 2.94 | 32.1 / 64% | 49.7 / 17% | 50.0 / 0% | 50.0 / 0% |
+| 63K | 2.71 | 30.7 / 60% | 36.9 / 35% | 43.7 / 25% | 40.0 / 33% |
+| 126K | 2.41 | 4.8 / 100% | 13.6 / 88% | 39.6 / 29% | 34.4 / 45% |
+| 251K | 0.37 | 4.0 / 100% | 4.1 / 100% | 6.1 / 100% | 6.2 / 100% |
+| 501K | 0.54 | 4.0 / 100% | 4.0 / 100% | 6.1 / 100% | 6.5 / 99% |
+
+Convergence is depth-ordered as always (Φ+ → Φ- → Ψ±) and ~2.5x slower than textbook Run 6 (all targets 100% by ~250K vs ~102K) -- the same native-basis slowdown factor as the single-target runs.
+
+#### Greedy circuits (F=1.0000 every episode)
+
+| Target | Circuit | Actions | Physical |
+|---|---|---|---|
+| \|Φ+⟩ | SX(Q1) → CX(1→0) → Rz(+π/4)(Q0) → Rz(+π/4)(Q0) | 4 | 2 (optimal) |
+| \|Φ-⟩ | SX(Q1) → CX(1→0) → Rz(-π/4)(Q0) → Rz(-π/4)(Q0) | 4 | 2 (optimal) |
+| \|Ψ+⟩ | SX(Q1) → CX(1→0) → SX(Q1) → SX(Q1) → Rz(-π/4)(Q1) → Rz(-π/4)(Q1) | 6 | 4 (optimal) |
+| \|Ψ-⟩ | SX(Q1) → CX(1→0) → SX(Q1) → Rz(-π/4)(Q0) → SX(Q1) → Rz(-π/4)(Q0) | 6 | 4 (optimal) |
+
+**Key findings**:
+- **The policy learned the native cost model.** Φ+ and Φ- differ *only by the sign of the rotation angles* -- the agent flips Rz(+π/4)→Rz(-π/4) conditioned on the target's phase bit, exploiting the "minus states are free" structure that doesn't exist in the textbook basis. The bit-flip (Ψ) targets get the SX·SX = X insertion, paying exactly the 2 extra physical pulses the brute force says are unavoidable.
+- **Compositional again, in native gates**: all four circuits share the SX(Q1) → CX(1→0) entangling core, mirroring Run 6's shared textbook core. Ψ- even interleaves its Rz(Q0) inside the SX(Q1) pair -- legal since gates on different qubits commute, and a reminder that the policy samples from a large equivalence family (92/66 minimal Ψ variants) rather than memorizing one string.
+- **Split-Rz compounds compositionally**: every target spends exactly one extra *virtual* action (two π/4 rotations instead of one π/2), so action counts are 4/4/6/6 vs the 3/3/5/5 minimum while physical depth stays optimal -- Run 8's MGR-blindness finding, inherited by the conditional policy.
+- Entropy plateaus ~0.45 (conditional-policy signature, as in Runs 6-7); explained_variance ~0.78, between Run 6's 0.67 and the single-target ~1.0.
+
+**Models**: `models/ibm_multi_bell/final.pt` (+ checkpoints at 10K intervals)
+**Config**: `models/ibm_multi_bell/config.json`
+**TensorBoard**: `logs/tensorboard/ibm_multi_bell/`
+
+---
+
+### Run 8d: `ibm_multi_bell_meta_noise` (IBM Capstone)
+
+**Date**: 2026-06-10
+**Goal**: Run 7's capstone in the native basis -- one policy, any Bell state, any noise regime, IBM gates. This completes the IBM track of Experiment 8.
+
+#### Pre-experiment analysis (minimal circuits under meta-noise extremes)
+
+| Regime | Φ targets | Ψ targets |
+|---|---|---|
+| Worst case (all channels maxed) | 0.9159 | 0.8676 |
+| Midpoint rates | 0.9583 | 0.9336 |
+
+Threshold **0.85** is reachable on every target even in the worst draw, with a deliberately thin Ψ margin (0.018) -- per Run 7's lesson, no slack for sloppy circuits.
+
+| Parameter | Value | Change from Run 8c |
+|---|---|---|
+| meta_noise | **True** (Run 5 U-ranges) | Was False |
+| completion_threshold | **0.85** | Was 0.95 |
+| total_timesteps | **600K** | Was 500K |
+| num_workers | 8 (wall-clock only) | Was 4 |
+
+**Result**: **Full success** -- 100% completion on all four targets under per-episode randomized noise, every greedy circuit at minimal physical depth (2/2/4/4 pulses). Mixed greedy eval: 100%, F_end = 0.943 +/- 0.030, mean length 5.1.
+
+Per-target episode length / completion over training:
+
+| Step | Entropy | \|Φ+⟩ | \|Φ-⟩ | \|Ψ+⟩ | \|Ψ-⟩ |
+|---|---|---|---|---|---|
+| 2K | 2.94 | 42.5 / 25% | 44.8 / 17% | 47.6 / 8% | 50.0 / 0% |
+| 75K | 2.59 | 17.5 / 81% | 16.3 / 80% | 50.0 / **0%** | 44.6 / 20% |
+| 151K | 2.11 | 8.2 / 97% | 10.0 / 91% | 17.3 / 83% | 25.8 / 65% |
+| 200K | 0.60 | 4.2 / 100% | 4.4 / 100% | 7.4 / 98% | 8.2 / 97% |
+| 301K | 0.23 | 4.0 / 100% | 4.0 / 100% | 6.1 / 100% | 6.3 / 100% |
+| 600K | 0.24 | 4.0 / 100% | 4.0 / 100% | 6.0 / 100% | 6.6 / 99% |
+
+Note the transient Ψ+ collapse at ~75K (0% completion) while the Φ policy dominated, before the conditional structure separated the targets -- the only non-monotonic stretch in the project's training curves.
+
+#### Greedy circuits (meta-noise eval, 5 episodes per target)
+
+| Target | Circuit | Physical | F at termination |
+|---|---|---|---|
+| \|Φ+⟩ | SX(Q1) → CX(1→0) → Rz(π/4)(Q0) → Rz(π/4)(Q1) | 2 (optimal) | 0.968 +/- 0.008 |
+| \|Φ-⟩ | SX(Q1) → CX(1→0) → Rz(-3π/4)(Q1) → Rz(π/4)(Q0) | 2 (optimal) | 0.968 +/- 0.008 |
+| \|Ψ+⟩ | SX(Q1) → CX(1→0) → SX(Q1)·SX(Q1) → Rz(-π/4)(Q1) ×2 | 4 (optimal) | 0.935 +/- 0.016 |
+| \|Ψ-⟩ | SX(Q1) → CX(1→0) → SX(Q1)·SX(Q1) → Rz(3π/4)(Q1) → Rz(π/4)(Q0) | 4 (optimal) | 0.935 +/- 0.016 |
+
+**Key findings**:
+- **The policy learned phase arithmetic, not gate strings.** Each target's phase correction is a *different* two-angle composition -- π/4+π/4 split across both qubits (Φ+), -3π/4 + π/4 (Φ-), +3π/4 + π/4 (Ψ-) -- every pair summing to the required total relative phase (Rz contributions on either qubit add). Combined with Run 8c's sign-flip behavior, the agent demonstrably operates on the *sum* of rotation angles as the decision variable.
+- **Termination fidelities sit on the predicted ceilings**: Φ 0.96 / Ψ 0.91-0.94 vs the midpoint-rate ceilings 0.958 / 0.934 from the pre-analysis.
+- **No native-basis penalty on the capstone task**: 100% on all targets by ~200-300K steps, essentially Run 7 t85's wall (200K/335K) despite 19 actions and deeper Ψ circuits.
+- The tight threshold did its job: no Run-7-t80-style sloppy circuits; physical depth is minimal everywhere, with the usual one extra virtual action (split rotations are free).
+- Entropy plateau ~0.22 (sharper than Run 7's ~0.45); explained_variance 0.83.
+
+**Phase 3, IBM track: complete.** One small MLP, identical hyperparameters since Run 3, now compiles minimal-physical-depth, noise-ceiling-saturating, target-conditional circuits in a real device's native basis under randomized noise.
+
+**Models**: `models/ibm_multi_bell_meta_noise/final.pt` (+ checkpoints at 10K intervals)
+**Config**: `models/ibm_multi_bell_meta_noise/config.json`
+**TensorBoard**: `logs/tensorboard/ibm_multi_bell_meta_noise/`
+
+---
+
 ## Planned Experiments
 
 ### Narrative Arc
 
-Runs 1-5 established the MGR + masking architecture and proved it robust under noise. But all five runs train a single-target agent -- it memorizes one circuit (H→CNOT for |Φ+⟩). Phase 2 tests **generalization**: can a single policy learn to compile circuits for *multiple* target states, adapting its gate sequence based on what it observes? Run 6 answered yes for the noiseless case (compositional 4-target policy, all minimal-depth); Run 7 adds noise on top.
+Runs 1-5 established the MGR + masking architecture and proved it robust under noise. But all five runs train a single-target agent -- it memorizes one circuit (H→CNOT for |Φ+⟩). Phase 2 tested **generalization**: can a single policy learn to compile circuits for *multiple* target states, adapting its gate sequence based on what it observes? Run 6 answered yes for the noiseless case (compositional 4-target policy, all minimal-depth); Run 7 closed Phase 2 by adding domain-randomized noise on top -- and surfaced the completion threshold as a circuit-depth regularizer along the way.
 
 This is the transition from "proof-of-concept reward architecture" to "general-purpose RL circuit compiler."
 
@@ -369,54 +628,57 @@ Phase 1 (complete): Architecture validation
   Run 4  Robust under fixed noise
   Run 5  Robust under domain-randomized noise
 
-Phase 2 (in progress): Multi-target generalization
+Phase 2 (complete): Multi-target generalization
   Run 6  Solved: conditional compiler across all 4 Bell states
-  Run 7  Multi-Bell + meta-noise: generalize over targets AND noise
+  Run 7  Solved: multi-Bell + meta-noise (threshold 0.85 forces minimal depth)
 
-Phase 3 (future): Hardware relevance
-  Run 8  Hardware-native gate sets (IBM/Google/IonQ)
-  Run 9  3-qubit GHZ (scaling test)
+Phase 3 (in progress): Hardware relevance
+  Run 8   Solved: IBM native basis -- 2-pulse Bell prep (4 actions, split Rz)
+  Run 8b  Solved: IBM + fixed noise -- greedy sits on the 0.9834 ceiling exactly
+  Run 8c  Solved: 4-target conditional compiler in native gates, minimal physical depth
+  Run 8d  Solved: IBM capstone -- any Bell state, any noise regime, native gates
+  Run 9   3-qubit GHZ (scaling test) -- NEXT UP
+  Later   IonQ (Rxx) and Google (Phased-XZ) gate sets
 ```
-
----
-
-### Experiment 7: Multi-Bell + Meta-Noise
-
-**Status**: Next up
-**Goal**: Combine multi-target generalization with domain-randomized noise.
-
-This is the capstone of Phase 2: a single policy that prepares any Bell state under any noise regime. If this works, the agent is a genuine general-purpose 2-qubit circuit compiler.
-
-| Parameter | Value |
-|---|---|
-| Target states | {|Φ+⟩, |Φ-⟩, |Ψ+⟩, |Ψ-⟩}, randomized per episode |
-| meta_noise | True |
-| Observation | 32-dim (current state + target state Paulis) |
-| completion_threshold | 0.80 |
-| total_timesteps | 500K-1M |
-
-**Key question**: Under high noise, do different targets require different circuit strategies? Or is the shortest circuit always optimal (less decoherence exposure)?
 
 ---
 
 ### Experiment 8: Hardware-Native Gate Sets
 
-**Status**: Future (Phase 3)
+**Status**: IBM track COMPLETE 2026-06-10 -- noiseless (Run 8), fixed noise (Run 8b), 4-target conditional (Run 8c), multi-Bell + meta-noise capstone (Run 8d). IonQ (Rxx discretization) and Google (Phased-XZ) deferred to a future date; next experiment is the 3-qubit GHZ scaling test (Experiment 9).
 **Goal**: Replace the textbook gate set with hardware-specific native gates.
 
 Real quantum processors don't run {H, X, Z, CNOT}. Each vendor has a native gate set:
 
 | Vendor | Native gates | Notes |
 |---|---|---|
-| IBM (Eagle/Heron) | √X (SX), Rz(θ), CX | Rz is virtual (zero-cost); SX and CX are physical |
-| Google (Sycamore) | √iSWAP, Phased-XZ, CZ | Different entangling gate entirely |
-| IonQ (trapped ion) | Rxx(θ) (Molmer-Sorensen), Rz, Ry | All-to-all connectivity |
+| IBM (Eagle/Heron) | √X (SX), Rz(θ), CX | Rz is virtual (zero-cost); SX and CX are physical. **Implemented.** |
+| Google (Sycamore) | √iSWAP, Phased-XZ, CZ | Phased-XZ has 3 continuous params -- messiest to discretize. Future. |
+| IonQ (trapped ion) | Rxx(θ) (Molmer-Sorensen), Rz, Ry | Single-param Rxx, all-to-all connectivity. Future. |
 
-The environment's `_create_gate_maps()` is already a configurable dictionary. Swapping gate sets is configuration, not architecture. The interesting challenge is **Rz(θ)**: it introduces a continuous parameter, requiring either:
-- Discretize angles (e.g., 8 or 16 bins) -- keeps the PPO setup identical
-- Hybrid discrete-continuous action space -- more elegant, bigger RL change
+#### What's in place (env + tooling, 2026-06-10)
 
-The Bell state in IBM native gates requires 4 physical gates: `Rz(π/2) → SX → Rz(π/2) → CX`. The agent would need to discover this non-obvious decomposition from scratch.
+- **`gate_set` env parameter** (`"textbook"` default, `"ibm"`): the IBM set is 19 actions -- SX on each qubit, Rz(kπ/4) for the 7 nonzero multiples of π/4 on each qubit, CX both directions, Identity.
+- **Virtual Rz**: on IBM hardware Rz is a software frame change with zero duration and zero error. The env honors this: Rz actions skip the per-step noise evolution entirely. Physical gates (SX, CX, Identity-as-idle) decohere as before.
+- **Generalized action masking**: the old rule (block the previous action; valid only because every textbook gate is self-inverse) is replaced by inverse-aware masking. The env auto-detects, up to global phase, which action undoes which (`U_b·U_a ∝ I`): textbook behavior is unchanged ({a: a}), Rz(θ) masks Rz(-θ), and SX masks *nothing* -- repeating it is legal and useful (SX² = X).
+- **`noise_analysis` generalized**: brute-force minimal-circuit search (iterative deepening over the gate set, respecting masking) replaces the hardcoded H→CNOT path; works for any gate set. Textbook regression reproduces the Run 4 ceiling exactly (0.9834, both H→CNOT variants).
+- **Presets in `train.py`** -- one per completed run, so every documented result is reproducible with a single flag: `ibm_native` (Run 8), `ibm_noisy` (Run 8b), `ibm_multi_bell` (Run 8c), `ibm_multi_bell_meta_noise` (Run 8d). E.g. `python -m src.training.train --experiment ibm_native`.
+- **Fidelity hardened for native gates**: smoke-testing the IBM set crashed a vectorized worker with NaNs inside `qutip.fidelity` -- its matrix square root is numerically fragile on pure-state (singular) density matrices once the set's irrational phases (π/4 rotations, SX) accumulate float drift over long random episodes. The env now computes F² = Tr(ρσ) directly whenever the target is pure (always true for the built-in targets): exact, faster (no per-step eigendecompositions), and NaN-free. The textbook set's ±1/√2 entries never triggered this, which is why 3M+ steps of Phase 1-2 training ran clean.
+
+#### Pre-experiment analysis (`noise_analysis --gate_set ibm`, Run 4 noise rates)
+
+| Metric | Value |
+|---|---|
+| Minimal Bell circuit | **3 actions, only 2 physical pulses** (6 variants) |
+| Example | SX(Q0) → CX(0→1) → Rz(π/2) (either qubit), or Rz(π/2) between SX and CX |
+| Noise ceiling | **0.9834 -- identical to textbook** (virtual Rz costs nothing) |
+| Suggested threshold | 0.95 noiseless / 0.93 under Run 4 noise |
+
+Two structural surprises vs the original plan: (1) the expected 4-physical-gate decomposition `Rz(π/2) → SX → Rz(π/2) → CX` is *not* minimal -- exploiting SX's phase convention, 2 physical pulses suffice, so the native Bell prep is exactly as noise-cheap as the textbook one; (2) |Φ-⟩ costs the same depth as |Φ+⟩ in the IBM basis (the final Rz just flips sign: +π/2 → Φ+, -π/2 → Φ-), unlike textbook where Φ- needs an extra Z.
+
+Both pre-run watch items resolved by Run 8: convergence took ~100K steps (~2.5x Run 3's ~40K, as expected for 19 actions and a deeper optimum), and the agent avoids SX-loops unprompted even though masking no longer forbids repeats.
+
+**Next**: Experiment 9 (3-qubit GHZ) -- the n-qubit refactor should be designed so gate sets and (at 3+ qubits) device connectivity constraints compose with it. IonQ/Google sets resume afterward.
 
 **Framing**: "Device-agnostic RL circuit compiler validated on IBM, Google, and IonQ gate sets." This is vendor-neutral and demonstrates the architecture generalizes beyond any single hardware platform.
 

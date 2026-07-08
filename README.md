@@ -3,7 +3,7 @@
 [![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-An RL agent discovers optimal quantum circuits from scratch -- no hardcoded solutions, no domain-specific heuristics. Starting from random exploration, PPO + a custom Moving-Goalpost Reward learns the **optimal 2-gate Bell state circuit** (H then CNOT) in under 40K timesteps, robust across noiseless, fixed-noise, and domain-randomized noise conditions.
+An RL agent discovers optimal quantum circuits from scratch -- no hardcoded solutions, no domain-specific heuristics. Starting from random exploration, PPO + a custom Moving-Goalpost Reward learns the **optimal 2-gate Bell state circuit** (H then CNOT) in under 40K timesteps, robust across noiseless, fixed-noise, and domain-randomized noise conditions. The same architecture, with unchanged hyperparameters, scales to a **conditional compiler for all 4 Bell states** and to **IBM's native hardware gate set** {SX, Rz(θ), CX} -- where it compiles minimal-physical-depth, noise-ceiling-saturating circuits and even discovers decompositions cheaper than the textbook ones.
 
 ## Project Overview
 
@@ -13,9 +13,11 @@ This project uses PPO (Proximal Policy Optimization) via PufferLib 3.0 to train 
 
 - **No Quantum Hardware Required** -- pure software simulation using QuTiP
 - **GPU Accelerated** -- vectorized training with PufferLib on CUDA
-- **Rich Observations** -- 17-dimensional observation space with single-qubit Paulis, two-qubit correlators, fidelity, and step progress
+- **Rich Observations** -- 17-dim observation (single-qubit Paulis, two-qubit correlators, fidelity, step progress); 32-dim in multi-target mode (adds the target state's Paulis)
 - **Moving-Goalpost Reward** -- rewards only new fidelity records per episode, preventing lazy-agent traps in non-monotonic quantum landscapes
-- **Dynamic Action Masking** -- blocks immediate repetition of self-inverse gates, forcing exploration
+- **Inverse-Aware Action Masking** -- masks exactly the action that would undo the previous gate (auto-detected up to global phase), forcing exploration without forbidding useful repeats like SX·SX = X
+- **Hardware-Native Gate Sets** -- textbook {H, X, Z, CNOT} or IBM Eagle/Heron {SX, Rz(kπ/4), CX} with zero-cost virtual Rz (frame changes skip noise, as on real devices)
+- **Multi-Target Conditional Policies** -- a single policy prepares any of the 4 Bell states, conditioned on the target encoded in the observation
 - **Modular Design** -- extend with more qubits, gates, or noise models
 
 ## Prerequisites
@@ -70,11 +72,19 @@ python -m src.tests.test_environment
 python -m src.training.train --experiment noiseless_mgr
 
 # Or run a specific experiment preset
-python -m src.training.train --experiment fixed_noise
-python -m src.training.train --experiment meta_noise
+python -m src.training.train --experiment fixed_noise             # NISQ noise
+python -m src.training.train --experiment meta_noise              # domain randomization
+python -m src.training.train --experiment multi_bell              # all 4 Bell states
+python -m src.training.train --experiment multi_bell_meta_noise   # both at once
+python -m src.training.train --experiment ibm_native              # IBM gate set
+python -m src.training.train --experiment ibm_multi_bell_meta_noise  # IBM capstone
 
-# Analyze noise ceiling before a noisy experiment
+# Analyze the noise ceiling before a noisy experiment
 python -m src.tools.noise_analysis
+python -m src.tools.noise_analysis --gate_set ibm   # brute-forces minimal native circuits
+
+# Roll out a trained checkpoint (greedy circuit, per-step stats, optional JSON dump)
+python -m src.tools.evaluate --checkpoint models/ibm_native/final.pt
 
 # Visualize a trained policy (requires a display -- see note below)
 python -m src.visualization.engine
@@ -99,7 +109,8 @@ entangleRL/
 │   ├── training/
 │   │   └── train.py                # Configurable experiment runner (PPO via PufferLib)
 │   ├── tools/
-│   │   └── noise_analysis.py       # Pre-experiment noise ceiling analysis
+│   │   ├── noise_analysis.py       # Minimal-circuit search + noise ceiling analysis
+│   │   └── evaluate.py             # Checkpoint rollouts (circuits, stats, JSON dumps)
 │   ├── visualization/
 │   │   └── engine.py               # Pygame inference + Bloch sphere rendering
 │   └── tests/
@@ -109,6 +120,7 @@ entangleRL/
 │       └── test_pufferl.py         # PufferLib API demos
 ├── models/                         # Saved model checkpoints + configs
 ├── logs/                           # TensorBoard training logs
+├── video/                          # Manim explainer scenes (in progress)
 ├── EXPERIMENTS.md                  # Detailed experiment log and roadmap
 ├── requirements.txt
 ├── setup.py
@@ -118,7 +130,7 @@ entangleRL/
 ## How It Works
 
 1. **Quantum Simulation**: QuTiP simulates 2-qubit density matrices and gate operations
-2. **RL Environment**: `QuantumPrepEnv` wraps QuTiP in a Gymnasium interface with a 17-dim observation (6 single-qubit Paulis + 9 two-qubit correlators + fidelity + step progress) and 9 discrete gate actions
+2. **RL Environment**: `QuantumPrepEnv` wraps QuTiP in a Gymnasium interface with a 17-dim observation (6 single-qubit Paulis + 9 two-qubit correlators + fidelity + step progress; 32-dim with target Paulis in multi-target mode) and a discrete gate action per member of the configured gate set (9 textbook / 19 IBM)
 3. **PPO Training**: PufferLib vectorizes 32 parallel environments and trains with PPO (MLP policy, `hidden_size=128`)
 4. **Visualization**: Pygame renders Bloch spheres, gate probability bars, and a fidelity meter
 
@@ -126,12 +138,13 @@ entangleRL/
 
 | Property | Value |
 |---|---|
-| Observation | 17 floats: `<X0>,<Y0>,<Z0>,<X1>,<Y1>,<Z1>`, `<XX>,...,<ZZ>`, fidelity, step/max |
-| Actions | 9 discrete: H(Q0), H(Q1), X(Q0), X(Q1), Z(Q0), Z(Q1), CNOT(0->1), CNOT(1->0), Identity |
-| Reward | Moving-Goalpost: `max(0, F_t - F_max)` for new records, `-0.01` otherwise, +5.0 bonus at F > 0.95 |
-| Action Masking | Previous action blocked each step (all gates are self-inverse) |
-| Termination | Fidelity > 0.95 or 50 steps reached |
-| Target state | Bell state (|00> + |11>)/sqrt(2) |
+| Observation | 17 floats: `<X0>,<Y0>,<Z0>,<X1>,<Y1>,<Z1>`, `<XX>,...,<ZZ>`, fidelity, step/max (+15 target Paulis in multi-target mode) |
+| Actions (`gate_set="textbook"`) | 9 discrete: H, X, Z per qubit, CNOT both directions, Identity |
+| Actions (`gate_set="ibm"`) | 19 discrete: SX per qubit, Rz(kπ/4) x7 angles per qubit (virtual: zero duration, no noise), CX both directions, Identity |
+| Reward | Moving-Goalpost: `max(0, F_t - F_max)` for new records, `-0.01` otherwise, +5.0 bonus at F > threshold |
+| Action Masking | The in-set inverse of the previous gate is blocked (auto-detected up to global phase; the previous action itself for self-inverse gates) |
+| Termination | Fidelity > `completion_threshold` (default 0.95) or 50 steps reached |
+| Target state | Bell state \|Φ+⟩ by default; any of the 4 Bell states per episode with `multi_target=True` |
 
 ## Training Configuration
 
@@ -166,13 +179,29 @@ See the [research analysis](docs/Guidebook%20for%20Reinforcement%20Learning%20in
 
 \*Range reflects noise variation across episodes. The agent discovers the same H→CNOT circuit regardless of noise.
 
+### Phase 2: Multi-Target Generalization (complete)
+
+| Run | Setup | Outcome |
+|-----|-------|---------|
+| 6. Multi-Bell | 4 Bell targets, noiseless | One compositional policy, all 4 circuits at minimal depth (2/3/3/4), F=1.000 |
+| 7. Multi-Bell + meta-noise | 4 targets x randomized noise | 100% completion everywhere; **completion threshold acts as a circuit-depth regularizer** (0.80 tolerates sloppy circuits, 0.85 forces minimal depth) |
+
+### Phase 3: Hardware-Native Gate Sets -- IBM track (complete)
+
+| Run | Setup | Outcome |
+|-----|-------|---------|
+| 8. IBM native | {SX, Rz, CX}, noiseless | Bell prep in **2 physical pulses** (beats the 3-pulse textbook decomposition); splits Rz(π/2) into two free virtual π/4s |
+| 8b. IBM + fixed noise | threshold 0.93 | Greedy sits on the brute-forced 0.9834 noise ceiling exactly |
+| 8c. IBM multi-Bell | 4 targets, native gates | Minimal physical depth on all targets (2/2/4/4 pulses); Φ- is a free Rz sign flip |
+| 8d. IBM capstone | 4 targets x randomized noise | 100% completion; the policy composes *different* angle pairs per target -- it learned phase arithmetic, not gate strings |
+
 ### Key Insight: Non-Monotonic Fidelity Landscapes
 
-The initial state |00⟩ has intrinsic fidelity 0.5 with the Bell target. The optimal path requires *reducing* fidelity to 0.25 (via Hadamard) before the entangling CNOT raises it to 1.0. Absolute rewards trap the agent at the 0.5 plateau. MGR solves this by only rewarding new fidelity records, making the dip cost-neutral.
+The initial state |00⟩ has intrinsic fidelity 0.5 with the Bell target. The optimal path requires *reducing* fidelity to 0.25 (via Hadamard) before the entangling CNOT raises it to 1.0. Absolute rewards trap the agent at the 0.5 plateau. MGR solves this by only rewarding new fidelity records, making the dip cost-neutral. Two corollaries discovered later: the completion threshold doubles as a depth regularizer (Run 7), and MGR is blind to monotonically-improving gate splitting -- harmless when the split gates are free virtual rotations (Run 8).
 
-### Next: Multi-Target Generalization
+### Next: 3-Qubit GHZ Scaling
 
-Training a single conditional policy to prepare all 4 Bell states, testing whether the architecture produces a general circuit compiler rather than a memorized solution. See [EXPERIMENTS.md](EXPERIMENTS.md) for the full roadmap.
+The n-qubit refactor (observations, gate maps, entanglement metric) and the GHZ state (|000⟩ + |111⟩)/√2 as the first 3-qubit target. IonQ and Google native gate sets resume afterward. See [EXPERIMENTS.md](EXPERIMENTS.md) for the full log and roadmap.
 
 TensorBoard logs for all runs are under `logs/tensorboard/`. Launch with:
 ```bash
@@ -188,9 +217,9 @@ tensorboard --logdir=logs/tensorboard
 
 **Phase 1** (complete): Architecture validation -- MGR + masking solves deceptive landscapes, robust under noise
 
-**Phase 2** (next): Multi-target generalization -- single policy across all 4 Bell states, conditional on target observation
+**Phase 2** (complete): Multi-target generalization -- single conditional policy across all 4 Bell states, under fixed and randomized noise
 
-**Phase 3** (future): Hardware relevance -- native gate sets (IBM/Google/IonQ), transpiler benchmarking, 3-qubit GHZ scaling
+**Phase 3** (in progress): Hardware relevance -- IBM native gate set complete (noiseless, noisy, multi-target, capstone); next up 3-qubit GHZ scaling, then IonQ/Google gate sets and transpiler benchmarking
 
 ## Research Context
 

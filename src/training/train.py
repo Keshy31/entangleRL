@@ -9,6 +9,7 @@ Usage:
 import argparse
 import json
 import os
+import re
 import sys
 import time
 
@@ -62,12 +63,77 @@ EXPERIMENT_PRESETS = {
         },
         "train": {"total_timesteps": 500_000, "checkpoint_interval": 10_000},
     },
+    "multi_bell_meta_noise": {
+        # Experiment 7 (Phase 2 capstone): any Bell state under any noise
+        # regime. Threshold 0.85 is the canonical config -- the same run at
+        # 0.80 converged to 5/6-gate psi circuits (threshold slack lets the
+        # agent keep sloppy circuits); 0.85 forces minimal depth 2/3/3/4.
+        "experiment_name": "multi_bell_meta_noise_t85",
+        "env": {
+            "multi_target": True,
+            "meta_noise": True,
+            "completion_threshold": 0.85,
+        },
+        "train": {"total_timesteps": 1_000_000},
+    },
+    "ibm_native": {
+        # Experiment 8: IBM Eagle/Heron native basis {SX, Rz(k*pi/4), CX}.
+        # 19 actions; Rz is virtual (zero-duration frame change, no noise).
+        # Minimal Bell circuit is 3 actions / 2 physical pulses, e.g.
+        # SX(Q0) -> CX(0->1) -> Rz(pi/2) -- see noise_analysis --gate_set ibm.
+        "experiment_name": "ibm_native",
+        "env": {
+            "gate_set": "ibm",
+            "completion_threshold": 0.95,
+        },
+        "train": {"total_timesteps": 300_000, "checkpoint_interval": 10_000},
+    },
+    "ibm_noisy": {
+        # Run 8b: IBM basis under the Run 4 noise rates. Ceiling 0.9834
+        # (identical to textbook -- only the 2 physical pulses decohere);
+        # threshold 0.93 per noise_analysis --gate_set ibm.
+        "experiment_name": "ibm_noisy",
+        "env": {
+            "gate_set": "ibm",
+            "amplitude_damping_rate": 0.05,
+            "dephasing_rate": 0.02,
+            "depolarizing_rate": 0.01,
+            "completion_threshold": 0.93,
+        },
+        "train": {"total_timesteps": 300_000, "checkpoint_interval": 10_000},
+    },
+    "ibm_multi_bell": {
+        # Run 8c: conditional policy across all 4 Bell states in the IBM
+        # basis. Minimal depths 3/3/5/5 actions (2/2/4/4 physical pulses).
+        "experiment_name": "ibm_multi_bell",
+        "env": {
+            "gate_set": "ibm",
+            "multi_target": True,
+            "completion_threshold": 0.95,
+        },
+        "train": {"total_timesteps": 500_000, "checkpoint_interval": 10_000},
+    },
+    "ibm_multi_bell_meta_noise": {
+        # Run 8d (IBM capstone): any Bell state, any noise regime, native
+        # gates. Threshold 0.85 clears the worst-case ceilings (phi 0.916,
+        # psi 0.868) while leaving no slack for sloppy circuits.
+        "experiment_name": "ibm_multi_bell_meta_noise",
+        "env": {
+            "gate_set": "ibm",
+            "multi_target": True,
+            "meta_noise": True,
+            "completion_threshold": 0.85,
+        },
+        "train": {"total_timesteps": 600_000, "checkpoint_interval": 10_000,
+                  "num_workers": 8},
+    },
 }
 
 # ---------------------------------------------------------------------------
 # Defaults
 # ---------------------------------------------------------------------------
 DEFAULT_ENV_KWARGS = {
+    "gate_set": "textbook",
     "meta_noise": False,
     "multi_target": False,
     "amplitude_damping_rate": 0.0,
@@ -98,10 +164,26 @@ DEFAULT_TRAIN_KWARGS = {
     "checkpoint_interval": 25_000,
 }
 
-GATE_NAMES = {
+# Legacy TensorBoard action names for the textbook set (kept so curves stay
+# comparable across historical runs); other gate sets derive names from the env.
+TEXTBOOK_TB_NAMES = {
     0: "H_Q0", 1: "H_Q1", 2: "X_Q0", 3: "X_Q1",
     4: "Z_Q0", 5: "Z_Q1", 6: "CNOT_01", 7: "CNOT_10", 8: "Identity",
 }
+
+
+def tb_gate_names(env_kwargs):
+    """Action-index -> TensorBoard-safe gate name for the configured gate set."""
+    if env_kwargs.get("gate_set", "textbook") == "textbook":
+        return dict(TEXTBOOK_TB_NAMES)
+    probe = QuantumPrepEnv(**env_kwargs)
+    names = {
+        i: re.sub(r"_+", "_", re.sub(r"[^A-Za-z0-9\-]", "_",
+                                     name.replace("->", "to"))).strip("_")
+        for i, name in probe._gate_name_map.items()
+    }
+    probe.close()
+    return names
 
 
 def build_config(args):
@@ -241,6 +323,7 @@ def train(experiment_name, env_kwargs, train_kwargs):
     trainer = PuffeRL(args['train'], vecenv, policy)
     writer = SummaryWriter(log_dir=tb_dir)
     log_hparams(writer, experiment_name, env_kwargs, train_kwargs)
+    gate_names = tb_gate_names(env_kwargs)
 
     total_timesteps = train_kwargs['total_timesteps']
     checkpoint_interval = train_kwargs['checkpoint_interval']
@@ -261,6 +344,7 @@ def train(experiment_name, env_kwargs, train_kwargs):
                    "bit_flip_rate", "thermal_occupation", "gate_time"):
             print(f"    {k}: {env_kwargs.get(k, 0)}")
     print(f"  Targets: {'4 Bell states (multi-target)' if env_kwargs.get('multi_target') else 'single Bell |Phi+>'}")
+    print(f"  Gate set: {env_kwargs.get('gate_set', 'textbook')} ({len(gate_names)} actions)")
     print(f"  Completion threshold: {env_kwargs['completion_threshold']}")
     print(f"{'=' * 60}\n")
 
@@ -293,7 +377,7 @@ def train(experiment_name, env_kwargs, train_kwargs):
                 env_metrics[metric_name] = val
                 # Group action metrics under Actions/, everything else under Env/
                 if metric_name.startswith('action_'):
-                    tb_key = f'Actions/{GATE_NAMES.get(int(metric_name.split("_")[1]), metric_name)}'
+                    tb_key = f'Actions/{gate_names.get(int(metric_name.split("_")[1]), metric_name)}'
                 else:
                     tb_key = f'Env/{metric_name}'
                 writer.add_scalar(tb_key, val, step)
