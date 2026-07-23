@@ -23,12 +23,24 @@ video/explainer_*.mp4
 
 # Logs and data
 logs/
-models/*.pth
-models/*.pt
-models/*
 renders/
 runs/
 experiments/
+
+# Models: bulk checkpoints stay local, but the tiny deployable artifacts
+# (final/best + config, a few KB each) are committed so every documented
+# result is reproducible from a clone. checkpoint_159744 is the documented
+# Run 7 best-model exception (EXPERIMENTS.md: it dominates final.pt).
+models/*
+!models/*/
+models/*/*
+!models/*/final.pt
+!models/*/best.pt
+!models/*/config.json
+!models/mlp_100k_baseline.pth
+!models/mlp_100k_adam_baseline.pth
+!models/mlp_100k_mgr_masking.pth
+!models/multi_bell_meta_noise/checkpoint_159744.pt
 
 # IDE specific
 .vscode/

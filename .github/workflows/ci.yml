@@ -1,0 +1,52 @@
+name: ci
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  # Fast job: environment physics + tooling regression tests. Needs only the
+  # simulation stack (qutip/gymnasium), not torch or pufferlib.
+  env-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install simulation deps
+        run: >
+          pip install "qutip>=5.2.0" "gymnasium>=0.29.0" "numpy>=1.24.0"
+          "scipy>=1.10.0" "matplotlib>=3.7.0" "pytest>=7.4.0"
+      - name: Run environment test suite
+        run: >
+          pytest src/tests/test_environment.py src/tests/test_noise_channel.py
+          src/tests/test_seeding.py src/tests/test_minimal_circuits.py -q
+
+  # Full-loop job: a tiny CPU training run through PufferLib's Serial backend
+  # plus an evaluate roundtrip on the produced checkpoint. Catches breakage in
+  # train.py / checkpoint format / evaluate that env tests can't see.
+  smoke-train:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install CPU torch first (avoids CUDA wheels)
+        run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Install project deps
+        run: pip install -r requirements.txt
+      - name: Smoke train (Serial backend, CPU, 4K steps)
+        run: >
+          python -m src.training.train --experiment noiseless_mgr
+          --experiment_name ci_smoke --total_timesteps 4096
+          --backend Serial --device cpu --checkpoint_interval 1000000
+      - name: Evaluate the smoke checkpoint
+        run: >
+          python -m src.tools.evaluate --checkpoint models/ci_smoke/final.pt
+          --episodes 3

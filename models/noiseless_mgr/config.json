@@ -1,0 +1,31 @@
+{
+  "experiment_name": "noiseless_mgr",
+  "env": {
+    "meta_noise": false,
+    "amplitude_damping_rate": 0.0,
+    "dephasing_rate": 0.0,
+    "depolarizing_rate": 0.0,
+    "bit_flip_rate": 0.0,
+    "thermal_occupation": 0.0,
+    "gate_time": 0.1,
+    "completion_threshold": 0.95
+  },
+  "train": {
+    "total_timesteps": 100000,
+    "learning_rate": 0.0003,
+    "update_epochs": 8,
+    "gamma": 0.95,
+    "gae_lambda": 0.95,
+    "clip_coef": 0.2,
+    "ent_coef": 0.05,
+    "vf_coef": 0.5,
+    "vf_clip_coef": 0.2,
+    "batch_size": 2048,
+    "minibatch_size": 512,
+    "seed": 42,
+    "hidden_size": 128,
+    "num_envs": 32,
+    "num_workers": 4,
+    "checkpoint_interval": 5000
+  }
+}
