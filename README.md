@@ -2,6 +2,7 @@
 
 [![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![CI](https://github.com/Keshy31/entangleRL/actions/workflows/ci.yml/badge.svg)](https://github.com/Keshy31/entangleRL/actions/workflows/ci.yml)
 
 An RL agent discovers optimal quantum circuits from scratch -- no hardcoded solutions, no domain-specific heuristics. Starting from random exploration, PPO + a custom Moving-Goalpost Reward learns the **optimal 2-gate Bell state circuit** (H then CNOT) in under 40K timesteps, robust across noiseless, fixed-noise, and domain-randomized noise conditions. The same architecture, with unchanged hyperparameters, scales to a **conditional compiler for all 4 Bell states** and to **IBM's native hardware gate set** {SX, Rz(θ), CX} -- where it compiles minimal-physical-depth, noise-ceiling-saturating circuits and even discovers decompositions cheaper than the textbook ones.
 
@@ -24,7 +25,10 @@ This project uses PPO (Proximal Policy Optimization) via PufferLib 3.0 to train 
 
 ### Why Linux / WSL?
 
-PufferLib's vectorized training backend uses Python's `multiprocessing` with the `fork` start method, which is only available on Linux and macOS. **Windows does not support `fork()`**, so training will fail on native Windows. If you're on Windows, you must run everything inside WSL (Windows Subsystem for Linux).
+PufferLib's default vectorized training backend uses Python's `multiprocessing` with the `fork` start method, which is only available on Linux and macOS. **Windows does not support `fork()`**, so the default backend fails on native Windows. Two options:
+
+- **Recommended**: run everything inside WSL (Windows Subsystem for Linux) with the default `Multiprocessing` backend -- fastest.
+- **Native Windows / CI**: pass `--backend Serial` (all envs in-process, no `fork()`); add `--device cpu` on machines without CUDA. Slower, but everything works.
 
 ### Windows Setup (WSL)
 
@@ -65,8 +69,9 @@ source .entangleRL-env/bin/activate   # always activate before working on the pr
 pip install -r requirements.txt
 pip install -e .
 
-# Sanity-check the environment
-python -m src.tests.test_environment
+# Run the test suite (or the same checks as a script: python -m src.tests.test_environment)
+pytest src/tests/test_environment.py src/tests/test_noise_channel.py \
+       src/tests/test_seeding.py src/tests/test_minimal_circuits.py
 
 # Train the agent (default: noiseless MGR)
 python -m src.training.train --experiment noiseless_mgr
@@ -86,6 +91,12 @@ python -m src.tools.noise_analysis --multi_bell --threshold 0.85   # per-target 
 
 # Roll out a trained checkpoint (greedy circuit, per-step stats, optional JSON dump)
 python -m src.tools.evaluate --checkpoint models/ibm_native/final.pt
+
+# Train an experiment across N seeds and aggregate statistics (results/seed_sweeps/)
+python -m src.tools.seed_sweep --experiment noiseless_mgr --num_seeds 10
+
+# Rank all checkpoints of a run and write best.pt (worst-target-first ranking)
+python -m src.tools.select_checkpoint --model_dir models/multi_bell_meta_noise
 
 # Visualize a trained policy (requires a display -- see note below)
 python -m src.visualization.engine
@@ -111,16 +122,24 @@ entangleRL/
 │   │   └── train.py                # Configurable experiment runner (PPO via PufferLib)
 │   ├── tools/
 │   │   ├── noise_analysis.py       # Minimal-circuit search + noise ceiling analysis
-│   │   └── evaluate.py             # Checkpoint rollouts (circuits, stats, JSON dumps)
+│   │   ├── evaluate.py             # Checkpoint rollouts (circuits, stats, JSON dumps)
+│   │   ├── seed_sweep.py           # Multi-seed training + aggregated statistics
+│   │   ├── select_checkpoint.py    # Rank checkpoints, write best.pt
+│   │   └── policy_eval.py          # Shared greedy-eval helpers
 │   ├── visualization/
 │   │   └── engine.py               # Pygame inference + Bloch sphere rendering
 │   └── tests/
-│       ├── test_environment.py     # Environment sanity checks (incl. noise tests)
+│       ├── test_environment.py     # Environment checks (pytest or script mode)
+│       ├── test_noise_channel.py   # Propagator==mesolve + 0.9834 ceiling regression
+│       ├── test_seeding.py         # Per-env RNG determinism/isolation
+│       ├── test_minimal_circuits.py# Golden minimal-depth values (2/3/3/4, IBM 3)
 │       ├── test_emulation.py       # PufferLib emulation smoke test
 │       ├── test_vectorization.py   # Vector env backend tests
 │       └── test_pufferl.py         # PufferLib API demos
-├── models/                         # Saved model checkpoints + configs
-├── logs/                           # TensorBoard training logs
+├── models/                         # Checkpoints (final/best + config committed)
+├── results/                        # Committed sweep + checkpoint-selection summaries
+├── logs/                           # TensorBoard training logs (local only)
+├── .github/workflows/ci.yml       # CI: env tests + CPU Serial smoke train
 ├── video/                          # Manim explainer scenes (in progress)
 ├── EXPERIMENTS.md                  # Detailed experiment log and roadmap
 ├── requirements.txt
@@ -130,7 +149,7 @@ entangleRL/
 
 ## How It Works
 
-1. **Quantum Simulation**: QuTiP simulates 2-qubit density matrices and gate operations
+1. **Quantum Simulation**: QuTiP simulates 2-qubit density matrices and gate operations; per-step noise is a precomputed Lindblad channel `exp(L*t)` applied as one matrix product (exact, ~9x faster than the per-step ODE integration it replaced)
 2. **RL Environment**: `QuantumPrepEnv` wraps QuTiP in a Gymnasium interface with a 17-dim observation (6 single-qubit Paulis + 9 two-qubit correlators + fidelity + step progress; 32-dim with target Paulis in multi-target mode) and a discrete gate action per member of the configured gate set (9 textbook / 19 IBM)
 3. **PPO Training**: PufferLib vectorizes 32 parallel environments and trains with PPO (MLP policy, `hidden_size=128`)
 4. **Visualization**: Pygame renders Bloch spheres, gate probability bars, and a fidelity meter
@@ -200,6 +219,22 @@ See the [research analysis](docs/Guidebook%20for%20Reinforcement%20Learning%20in
 ### Key Insight: Non-Monotonic Fidelity Landscapes
 
 The initial state |00⟩ has intrinsic fidelity 0.5 with the Bell target. The optimal path requires *reducing* fidelity to 0.25 (via Hadamard) before the entangling CNOT raises it to 1.0. Absolute rewards trap the agent at the 0.5 plateau. MGR solves this by only rewarding new fidelity records, making the dip cost-neutral. Two corollaries discovered later: the completion threshold doubles as a depth regularizer (Runs 7/7b), and MGR is blind to monotonically-improving gate splitting -- harmless when the split gates are free virtual rotations (Run 8).
+
+### Reproducibility
+
+The deployable artifacts behind every documented run are committed: `models/<run>/final.pt` + `config.json` for all ten runs, the three Phase 1 baselines (`models/mlp_100k_*.pth`), and Run 7's `checkpoint_159744.pt` -- the documented case where an intermediate checkpoint strictly dominates `final.pt`. Load any of them directly, no retraining:
+
+```bash
+python -m src.tools.evaluate --checkpoint models/ibm_multi_bell_meta_noise/final.pt --episodes 20
+```
+
+Single-seed results become distributions with the sweep tool (aggregates are committed under `results/seed_sweeps/`):
+
+```bash
+python -m src.tools.seed_sweep --experiment noiseless_mgr --num_seeds 10
+```
+
+Two honesty notes. Per-step noise is now an exact channel where it used to be ODE-integrated, so fidelities can differ from historical TensorBoard logs at the ~1e-6 level. And the env's RNG moved from global numpy state to per-env seeding (see the Phase 0 hardening entry in [EXPERIMENTS.md](EXPERIMENTS.md)), so historical seed-42 meta-noise draw sequences are not bit-reproducible -- documented results are anchored by regression tests and seed sweeps instead.
 
 ### Next: 3-Qubit GHZ Scaling
 

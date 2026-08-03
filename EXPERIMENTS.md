@@ -698,6 +698,82 @@ Note the transient Ψ+ collapse at ~75K (0% completion) while the Φ policy domi
 
 ---
 
+## Infrastructure: Phase 0 hardening (2026-07-23)
+
+Not a run -- a rigor pass before Experiment 9. Motivation: every Run 1-8d
+result was a single seed (42) evaluated on 5-20 greedy episodes, none of the
+checkpoints backing the tables were committed, and noisy training paid a
+per-step ODE-solve tax that made multi-seed sweeps expensive. Changes:
+
+**Noise channel rewritten (9.4x faster, exact).** The collapse operators are
+fixed within an episode and per-step evolution has no Hamiltonian, so the
+Lindblad integration `mesolve` ran every step is one constant linear map.
+`QuantumPrepEnv` now precomputes `exp(L*gate_time)` once per noise draw (16x16
+superoperator) and applies it as a single matrix product per physical step.
+Benchmarks (single env, WSL): fixed-noise 590 -> 5,576 steps/s (9.4x), IBM
+noisy 1,403 -> 6,650 (4.7x), noiseless 4,911 -> 7,198 (dropped per-step
+collapse-op rebuilding). Verified against `mesolve` to max deviation 6.9e-8
+over mixed 5-step trajectories; the Run 4 ceiling regression (F=0.9834 for
+H0->CNOT01) is pinned by a test. Note: the channel is *exact* where mesolve
+was solver-tolerance-limited, so fidelities can differ from historical logs
+at the ~1e-6 level.
+
+**RNG hygiene.** The env previously seeded *global* numpy state and drew
+meta-noise rates / targets from it -- vectorized workers could correlate, and
+any library touching `np.random` perturbed the draw sequence. All draws now
+come from gymnasium's per-env `self.np_random` (ctor seed applies at first
+reset; unseeded envs decorrelate via OS entropy). `evaluate --seed` and the
+`noise_analysis` Monte Carlo now plumb seeds into the env (trial i uses
+seed+i). Consequence, stated plainly: bit-exact reproduction of the
+historical seed-42 meta-noise draw sequences is no longer expected; the
+documented results were re-anchored by regression tests and fresh sweeps
+instead.
+
+**Trainer portability.** `--device auto|cuda|cpu` replaces the unconditional
+`.cuda()`; `--backend Multiprocessing|Serial` exposes PufferLib's in-process
+backend, so training now runs on native Windows and CI machines (slower --
+WSL + Multiprocessing remains the recommended path).
+
+**Tests + CI.** The sanity script is now a pytest suite (27 tests, still
+runnable as `python -m src.tests.test_environment`), extended with regression
+anchors: propagator==mesolve equivalence, the 0.9834 fixed-noise ceiling,
+brute-force minimal depths (textbook 2/3/3/4, IBM Bell 3 actions), and
+seeding determinism/isolation. GitHub Actions runs two jobs: fast env tests
+(qutip-only deps) and a CPU Serial smoke train + evaluate roundtrip -- the
+PR #3 merge that silently lost work is the class of accident this catches.
+
+**Multi-seed + model-selection tooling.**
+- `python -m src.tools.seed_sweep --experiment <preset> --num_seeds N` trains
+  N seeds (subprocess each, resumable), parses TensorBoard for
+  steps-to-solve (first step the *sampled* training policy holds >=95%
+  completion -- with constant ent_coef 0.05 it never logs 1.0), greedy-evals
+  each final policy per target, and writes per-seed + median/IQR aggregates
+  to `results/seed_sweeps/` (committed).
+- `python -m src.tools.select_checkpoint --model_dir models/<run>` rolls out
+  every checkpoint and writes `best.pt` ranked by worst-target completion,
+  then worst-target fidelity, then depth. This operationalizes the Run 7
+  lesson: `final.pt` there is strictly dominated by `checkpoint_159744.pt`,
+  so "deploy the last checkpoint" is not a safe default.
+
+**Repo policy.** The deployable artifacts are now committed (~550 KB total):
+`models/*/final.pt` + `config.json` for all ten runs, the Run 7
+`checkpoint_159744.pt` exception, and the three flat Phase 1 baselines
+(`mlp_100k_*.pth`). Bulk checkpoint series and TensorBoard logs stay local.
+Every documented result is now loadable from a clone.
+
+**First sweep result: Run 3 configuration x 10 seeds.** `seed_sweep
+--experiment noiseless_mgr --num_seeds 10` (seeds 101-110, 200 greedy
+episodes each): **10/10 seeds converge to the optimal depth-2 circuit at
+F=1.0000** with 100% completion; steps-to-solve median 18,432
+[IQR 16,384-18,432], zero unconverged -- the "solves in under 40K
+timesteps" claim holds across seeds with ~2x margin. First-gate handedness
+splits **7 Q1-first / 3 Q0-first**: the documented seed-dependence is now a
+measured distribution instead of an anecdote. Table:
+`results/seed_sweeps/noiseless_mgr.md`; per-seed finals committed under
+`models/noiseless_mgr_s1xx/`.
+
+---
+
 ## Planned Experiments
 
 ### Narrative Arc

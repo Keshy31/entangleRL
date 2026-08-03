@@ -137,11 +137,12 @@ def main():
 
     hidden_size = config.get("train", {}).get("hidden_size", args.hidden_size)
 
-    np.random.seed(args.seed)
     torch.manual_seed(args.seed)
     rng = np.random.default_rng(args.seed)
 
-    raw_env = QuantumPrepEnv(**env_kwargs)
+    # The env gets its own seeded RNG (meta-noise draws, target sampling) so
+    # evals are reproducible without touching global numpy state.
+    raw_env = QuantumPrepEnv(**env_kwargs, seed=args.seed)
     env = pufferlib.emulation.GymnasiumPufferEnv(raw_env)
     policy = pufferlib.models.Default(env=env, hidden_size=hidden_size)
     policy.load_state_dict(state_dict)

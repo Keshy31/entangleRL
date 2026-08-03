@@ -112,10 +112,12 @@ class QuantumPrepEnv(gymnasium.Env):
         )
         self.action_space = spaces.Discrete(len(self._gate_map))
 
-        # Store seed if needed (e.g., for RNG in env)
-        self.seed = seed
-        if self.seed is not None:
-            np.random.seed(self.seed)
+        # Seeding: a seed given here applies at the first reset() unless that
+        # reset passes its own. All stochastic draws (meta-noise rates, target
+        # sampling) use gymnasium's per-env self.np_random, never the global
+        # numpy state -- vectorized workers stay decorrelated and library code
+        # touching np.random cannot perturb an env's draws.
+        self._init_seed = seed
 
         # Core environment parameters
         self.max_steps = max_steps
@@ -167,6 +169,10 @@ class QuantumPrepEnv(gymnasium.Env):
         self._target_pure = all(
             abs((t * t).tr().real - 1.0) < 1e-9 for t in targets
         )
+
+        # Per-step noise channel, precomputed once per noise draw
+        # (see _build_noise_propagator). None when noiseless.
+        self._noise_propagator = self._build_noise_propagator()
 
         self.current_state = None
         self.current_step = None
@@ -310,20 +316,22 @@ class QuantumPrepEnv(gymnasium.Env):
 
     def reset(self, seed=None, options=None):
         """Resets the environment for a new episode."""
-        if seed is not None:
-            np.random.seed(seed)  # Use reset seed for RNG if provided
+        if seed is None:
+            seed, self._init_seed = self._init_seed, None
+        super().reset(seed=seed)
         if self.meta_noise:
-            self.amplitude_damping_rate = np.random.uniform(0.0, 0.2)
-            self.dephasing_rate = np.random.uniform(0.0, 0.1)
-            self.depolarizing_rate = np.random.uniform(0.0, 0.05)
-            self.bit_flip_rate = np.random.uniform(0.0, 0.05)
-            self.thermal_occupation = np.random.uniform(0.0, 0.1)
+            self.amplitude_damping_rate = float(self.np_random.uniform(0.0, 0.2))
+            self.dephasing_rate = float(self.np_random.uniform(0.0, 0.1))
+            self.depolarizing_rate = float(self.np_random.uniform(0.0, 0.05))
+            self.bit_flip_rate = float(self.np_random.uniform(0.0, 0.05))
+            self.thermal_occupation = float(self.np_random.uniform(0.0, 0.1))
+            self._noise_propagator = self._build_noise_propagator()
 
         if self.multi_target:
             if self.fixed_target_index is not None:
                 self.target_index = int(self.fixed_target_index)
             else:
-                self.target_index = int(np.random.randint(len(self.target_states)))
+                self.target_index = int(self.np_random.integers(len(self.target_states)))
             self.target_state = self.target_states[self.target_index]
 
         self.current_state = self.initial_state.copy()
@@ -359,54 +367,9 @@ class QuantumPrepEnv(gymnasium.Env):
         # decoherence acts during them. Blocked/no-op steps still idle under
         # noise like any other wasted step.
         gate_is_virtual = apply_gate and action in self._virtual_actions
-        # --- Apply Noise using mesolve ---
-        c_ops = []
-       
-        # Amplitude damping (and generalized if thermal_occupation >0)
-        if self.amplitude_damping_rate > 0:
-            gamma = self.amplitude_damping_rate
-            n_th = self.thermal_occupation
-            for i in range(self.num_qubits):
-                op_list_m = [qutip.qeye(2)] * self.num_qubits
-                op_list_m[i] = qutip.sigmam()  # Decay (σ⁻)
-                c_ops.append(np.sqrt(gamma * (1 + n_th)) * qutip.tensor(op_list_m))
-               
-                if n_th > 0:
-                    op_list_p = [qutip.qeye(2)] * self.num_qubits
-                    op_list_p[i] = qutip.sigmap()  # Excitation (σ⁺)
-                    c_ops.append(np.sqrt(gamma * n_th) * qutip.tensor(op_list_p))
-       
-        # Dephasing
-        if self.dephasing_rate > 0:
-            gamma = self.dephasing_rate
-            for i in range(self.num_qubits):
-                op_list = [qutip.qeye(2)] * self.num_qubits
-                op_list[i] = qutip.sigmaz()
-                c_ops.append(np.sqrt(gamma / 2) * qutip.tensor(op_list))
-       
-        # Depolarizing (local per qubit)
-        if self.depolarizing_rate > 0:
-            gamma = self.depolarizing_rate
-            for i in range(self.num_qubits):
-                for pauli in [qutip.sigmax(), qutip.sigmay(), qutip.sigmaz()]:
-                    op_list = [qutip.qeye(2)] * self.num_qubits
-                    op_list[i] = pauli
-                    c_ops.append(np.sqrt(gamma / 4) * qutip.tensor(op_list))
-       
-        # Bit flip (approximate)
-        if self.bit_flip_rate > 0:
-            gamma = self.bit_flip_rate
-            for i in range(self.num_qubits):
-                op_list = [qutip.qeye(2)] * self.num_qubits
-                op_list[i] = qutip.sigmax()
-                c_ops.append(np.sqrt(gamma / 2) * qutip.tensor(op_list))
-       
-        if len(c_ops) > 0 and not gate_is_virtual:
-            # Evolve under noise for a short time with no Hamiltonian
-            h_null = qutip.qzero(self.current_state.dims[0])
-            tlist = [0, self.gate_time]
-            result = qutip.mesolve(h_null, self.current_state, tlist, c_ops, e_ops=[])
-            self.current_state = result.states[-1]
+        if self._noise_propagator is not None and not gate_is_virtual:
+            self.current_state = qutip.vector_to_operator(
+                self._noise_propagator * qutip.operator_to_vector(self.current_state))
         self.current_step += 1
        
         # --- Moving-Goalpost Reward (MGR) ---
@@ -445,6 +408,70 @@ class QuantumPrepEnv(gymnasium.Env):
 
         return observation, reward, terminated, truncated, info
     
+    def _collapse_ops(self):
+        """Collapse operators for the current noise rates (empty = noiseless)."""
+        c_ops = []
+
+        # Amplitude damping (and generalized if thermal_occupation > 0)
+        if self.amplitude_damping_rate > 0:
+            gamma = self.amplitude_damping_rate
+            n_th = self.thermal_occupation
+            for i in range(self.num_qubits):
+                op_list_m = [qutip.qeye(2)] * self.num_qubits
+                op_list_m[i] = qutip.sigmam()  # Decay (σ⁻)
+                c_ops.append(np.sqrt(gamma * (1 + n_th)) * qutip.tensor(op_list_m))
+
+                if n_th > 0:
+                    op_list_p = [qutip.qeye(2)] * self.num_qubits
+                    op_list_p[i] = qutip.sigmap()  # Excitation (σ⁺)
+                    c_ops.append(np.sqrt(gamma * n_th) * qutip.tensor(op_list_p))
+
+        # Dephasing
+        if self.dephasing_rate > 0:
+            gamma = self.dephasing_rate
+            for i in range(self.num_qubits):
+                op_list = [qutip.qeye(2)] * self.num_qubits
+                op_list[i] = qutip.sigmaz()
+                c_ops.append(np.sqrt(gamma / 2) * qutip.tensor(op_list))
+
+        # Depolarizing (local per qubit)
+        if self.depolarizing_rate > 0:
+            gamma = self.depolarizing_rate
+            for i in range(self.num_qubits):
+                for pauli in [qutip.sigmax(), qutip.sigmay(), qutip.sigmaz()]:
+                    op_list = [qutip.qeye(2)] * self.num_qubits
+                    op_list[i] = pauli
+                    c_ops.append(np.sqrt(gamma / 4) * qutip.tensor(op_list))
+
+        # Bit flip (approximate)
+        if self.bit_flip_rate > 0:
+            gamma = self.bit_flip_rate
+            for i in range(self.num_qubits):
+                op_list = [qutip.qeye(2)] * self.num_qubits
+                op_list[i] = qutip.sigmax()
+                c_ops.append(np.sqrt(gamma / 2) * qutip.tensor(op_list))
+
+        return c_ops
+
+    def _build_noise_propagator(self):
+        """Precompute the per-step noise channel exp(L*gate_time) as a superoperator.
+
+        The collapse operators are fixed within an episode (meta-noise only
+        resamples rates at reset) and the per-step evolution has no
+        Hamiltonian, so the Lindblad integration mesolve used to run every
+        step is one constant linear map on the density matrix. Computing
+        exp(L*t) once per noise draw (a 16x16 matrix exponential for 2
+        qubits) turns each noisy step into a single matrix product, and is
+        exact where the ODE solve was tolerance-limited. Returns None when
+        noiseless.
+        """
+        c_ops = self._collapse_ops()
+        if not c_ops:
+            return None
+        h_null = qutip.qzero(self.initial_state.dims[0])
+        liouv = qutip.liouvillian(h_null, c_ops)
+        return (liouv * self.gate_time).expm()
+
     def _build_pauli_operators(self):
         """Pre-compute Pauli operators for observation (avoids per-step allocation)."""
         sx = qutip.sigmax()

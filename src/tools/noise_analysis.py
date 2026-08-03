@@ -81,16 +81,18 @@ def find_minimal_circuits(env, fidelity_target=0.999, max_depth=6, max_circuits=
     return None, []
 
 
-def analyze_noise_ceiling(env_kwargs, gate_sequence, num_trials=100):
+def analyze_noise_ceiling(env_kwargs, gate_sequence, num_trials=100, seed=None):
     """Run a fixed gate sequence under noise and report fidelity statistics.
 
-    Because Lindblad evolution via mesolve is deterministic for a given state
-    and collapse operators, a single trial suffices for fixed noise. Multiple
-    trials are useful for meta_noise mode where rates are randomized.
+    Lindblad evolution is deterministic for a given state and collapse
+    operators, so a single trial suffices for fixed noise. Multiple trials
+    are useful for meta_noise mode where rates are randomized per episode;
+    pass seed to make those draws reproducible (trial i uses seed + i).
     """
     fidelities = []
-    for _ in range(num_trials):
-        env = QuantumPrepEnv(**env_kwargs)
+    for i in range(num_trials):
+        env = QuantumPrepEnv(
+            **env_kwargs, seed=None if seed is None else seed + i)
         obs, info = env.reset()
         for action in gate_sequence:
             obs, reward, terminated, truncated, info = env.step(action)
@@ -159,9 +161,9 @@ def run_multi_bell_analysis(args):
         print(f"  Mean meta noise:  best  F={mn_best_f:.4f}  worst F={mn_worst_f:.4f}")
 
         # Monte Carlo under sampled meta-noise (best worst-case ordering)
-        np.random.seed(args.seed)
         mc_kwargs = {**base, "fixed_target_index": idx, "meta_noise": True}
-        f_ends = analyze_noise_ceiling(mc_kwargs, wc_best_seq, args.mc_trials)
+        f_ends = analyze_noise_ceiling(mc_kwargs, wc_best_seq, args.mc_trials,
+                                       seed=args.seed)
         comp = float((f_ends > args.threshold).mean())
         print(f"  Meta-noise MC ({args.mc_trials} eps, worst-case-best ordering): "
               f"completion@{args.threshold:.2f} = {comp * 100:.1f}%  "

@@ -1,0 +1,318 @@
+{
+  "experiment": "noiseless_mgr",
+  "preset_name": "noiseless_mgr",
+  "generated": "2026-07-23T16:57:53+00:00",
+  "base_seed": 101,
+  "num_seeds": 10,
+  "episodes_per_target": 200,
+  "eval_seed": 12345,
+  "total_timesteps_override": null,
+  "seeds": [
+    {
+      "seed": 101,
+      "run_name": "noiseless_mgr_s101",
+      "steps_to_solve": 18432,
+      "handedness": "Q1",
+      "min_completion": 1.0,
+      "min_mean_final_fidelity": 1.0000000000000002,
+      "mean_completion": 1.0,
+      "mean_final_fidelity": 1.0000000000000002,
+      "mean_length": 2.0,
+      "depths": "2",
+      "per_target": {
+        "single": {
+          "episodes": 200,
+          "completion": 1.0,
+          "mean_final_fidelity": 1.0000000000000002,
+          "std_final_fidelity": 2.220446049250313e-16,
+          "mean_length": 2.0,
+          "modal_circuit": [
+            "Hadamard Q1",
+            "CNOT (1->0)"
+          ],
+          "modal_circuit_share": 1.0,
+          "modal_depth": 2,
+          "num_distinct_circuits": 1
+        }
+      }
+    },
+    {
+      "seed": 102,
+      "run_name": "noiseless_mgr_s102",
+      "steps_to_solve": 18432,
+      "handedness": "Q1",
+      "min_completion": 1.0,
+      "min_mean_final_fidelity": 1.0000000000000002,
+      "mean_completion": 1.0,
+      "mean_final_fidelity": 1.0000000000000002,
+      "mean_length": 2.0,
+      "depths": "2",
+      "per_target": {
+        "single": {
+          "episodes": 200,
+          "completion": 1.0,
+          "mean_final_fidelity": 1.0000000000000002,
+          "std_final_fidelity": 2.220446049250313e-16,
+          "mean_length": 2.0,
+          "modal_circuit": [
+            "Hadamard Q1",
+            "CNOT (1->0)"
+          ],
+          "modal_circuit_share": 1.0,
+          "modal_depth": 2,
+          "num_distinct_circuits": 1
+        }
+      }
+    },
+    {
+      "seed": 103,
+      "run_name": "noiseless_mgr_s103",
+      "steps_to_solve": 16384,
+      "handedness": "Q1",
+      "min_completion": 1.0,
+      "min_mean_final_fidelity": 1.0000000000000002,
+      "mean_completion": 1.0,
+      "mean_final_fidelity": 1.0000000000000002,
+      "mean_length": 2.0,
+      "depths": "2",
+      "per_target": {
+        "single": {
+          "episodes": 200,
+          "completion": 1.0,
+          "mean_final_fidelity": 1.0000000000000002,
+          "std_final_fidelity": 2.220446049250313e-16,
+          "mean_length": 2.0,
+          "modal_circuit": [
+            "Hadamard Q1",
+            "CNOT (1->0)"
+          ],
+          "modal_circuit_share": 1.0,
+          "modal_depth": 2,
+          "num_distinct_circuits": 1
+        }
+      }
+    },
+    {
+      "seed": 104,
+      "run_name": "noiseless_mgr_s104",
+      "steps_to_solve": 16384,
+      "handedness": "Q1",
+      "min_completion": 1.0,
+      "min_mean_final_fidelity": 1.0000000000000002,
+      "mean_completion": 1.0,
+      "mean_final_fidelity": 1.0000000000000002,
+      "mean_length": 2.0,
+      "depths": "2",
+      "per_target": {
+        "single": {
+          "episodes": 200,
+          "completion": 1.0,
+          "mean_final_fidelity": 1.0000000000000002,
+          "std_final_fidelity": 2.220446049250313e-16,
+          "mean_length": 2.0,
+          "modal_circuit": [
+            "Hadamard Q1",
+            "CNOT (1->0)"
+          ],
+          "modal_circuit_share": 1.0,
+          "modal_depth": 2,
+          "num_distinct_circuits": 1
+        }
+      }
+    },
+    {
+      "seed": 105,
+      "run_name": "noiseless_mgr_s105",
+      "steps_to_solve": 18432,
+      "handedness": "Q1",
+      "min_completion": 1.0,
+      "min_mean_final_fidelity": 1.0000000000000002,
+      "mean_completion": 1.0,
+      "mean_final_fidelity": 1.0000000000000002,
+      "mean_length": 2.0,
+      "depths": "2",
+      "per_target": {
+        "single": {
+          "episodes": 200,
+          "completion": 1.0,
+          "mean_final_fidelity": 1.0000000000000002,
+          "std_final_fidelity": 2.220446049250313e-16,
+          "mean_length": 2.0,
+          "modal_circuit": [
+            "Hadamard Q1",
+            "CNOT (1->0)"
+          ],
+          "modal_circuit_share": 1.0,
+          "modal_depth": 2,
+          "num_distinct_circuits": 1
+        }
+      }
+    },
+    {
+      "seed": 106,
+      "run_name": "noiseless_mgr_s106",
+      "steps_to_solve": 18432,
+      "handedness": "Q1",
+      "min_completion": 1.0,
+      "min_mean_final_fidelity": 1.0000000000000002,
+      "mean_completion": 1.0,
+      "mean_final_fidelity": 1.0000000000000002,
+      "mean_length": 2.0,
+      "depths": "2",
+      "per_target": {
+        "single": {
+          "episodes": 200,
+          "completion": 1.0,
+          "mean_final_fidelity": 1.0000000000000002,
+          "std_final_fidelity": 2.220446049250313e-16,
+          "mean_length": 2.0,
+          "modal_circuit": [
+            "Hadamard Q1",
+            "CNOT (1->0)"
+          ],
+          "modal_circuit_share": 1.0,
+          "modal_depth": 2,
+          "num_distinct_circuits": 1
+        }
+      }
+    },
+    {
+      "seed": 107,
+      "run_name": "noiseless_mgr_s107",
+      "steps_to_solve": 18432,
+      "handedness": "Q0",
+      "min_completion": 1.0,
+      "min_mean_final_fidelity": 1.0000000000000002,
+      "mean_completion": 1.0,
+      "mean_final_fidelity": 1.0000000000000002,
+      "mean_length": 2.0,
+      "depths": "2",
+      "per_target": {
+        "single": {
+          "episodes": 200,
+          "completion": 1.0,
+          "mean_final_fidelity": 1.0000000000000002,
+          "std_final_fidelity": 2.220446049250313e-16,
+          "mean_length": 2.0,
+          "modal_circuit": [
+            "Hadamard Q0",
+            "CNOT (0->1)"
+          ],
+          "modal_circuit_share": 1.0,
+          "modal_depth": 2,
+          "num_distinct_circuits": 1
+        }
+      }
+    },
+    {
+      "seed": 108,
+      "run_name": "noiseless_mgr_s108",
+      "steps_to_solve": 16384,
+      "handedness": "Q1",
+      "min_completion": 1.0,
+      "min_mean_final_fidelity": 1.0000000000000002,
+      "mean_completion": 1.0,
+      "mean_final_fidelity": 1.0000000000000002,
+      "mean_length": 2.0,
+      "depths": "2",
+      "per_target": {
+        "single": {
+          "episodes": 200,
+          "completion": 1.0,
+          "mean_final_fidelity": 1.0000000000000002,
+          "std_final_fidelity": 2.220446049250313e-16,
+          "mean_length": 2.0,
+          "modal_circuit": [
+            "Hadamard Q1",
+            "CNOT (1->0)"
+          ],
+          "modal_circuit_share": 1.0,
+          "modal_depth": 2,
+          "num_distinct_circuits": 1
+        }
+      }
+    },
+    {
+      "seed": 109,
+      "run_name": "noiseless_mgr_s109",
+      "steps_to_solve": 16384,
+      "handedness": "Q0",
+      "min_completion": 1.0,
+      "min_mean_final_fidelity": 1.0000000000000002,
+      "mean_completion": 1.0,
+      "mean_final_fidelity": 1.0000000000000002,
+      "mean_length": 2.0,
+      "depths": "2",
+      "per_target": {
+        "single": {
+          "episodes": 200,
+          "completion": 1.0,
+          "mean_final_fidelity": 1.0000000000000002,
+          "std_final_fidelity": 2.220446049250313e-16,
+          "mean_length": 2.0,
+          "modal_circuit": [
+            "Hadamard Q0",
+            "CNOT (0->1)"
+          ],
+          "modal_circuit_share": 1.0,
+          "modal_depth": 2,
+          "num_distinct_circuits": 1
+        }
+      }
+    },
+    {
+      "seed": 110,
+      "run_name": "noiseless_mgr_s110",
+      "steps_to_solve": 18432,
+      "handedness": "Q0",
+      "min_completion": 1.0,
+      "min_mean_final_fidelity": 1.0000000000000002,
+      "mean_completion": 1.0,
+      "mean_final_fidelity": 1.0000000000000002,
+      "mean_length": 2.0,
+      "depths": "2",
+      "per_target": {
+        "single": {
+          "episodes": 200,
+          "completion": 1.0,
+          "mean_final_fidelity": 1.0000000000000002,
+          "std_final_fidelity": 2.220446049250313e-16,
+          "mean_length": 2.0,
+          "modal_circuit": [
+            "Hadamard Q0",
+            "CNOT (0->1)"
+          ],
+          "modal_circuit_share": 1.0,
+          "modal_depth": 2,
+          "num_distinct_circuits": 1
+        }
+      }
+    }
+  ],
+  "aggregate": {
+    "num_seeds_analyzed": 10,
+    "steps_to_solve": {
+      "median": 18432.0,
+      "q25": 16384.0,
+      "q75": 18432.0
+    },
+    "unconverged": 0,
+    "min_completion": {
+      "median": 1.0,
+      "q25": 1.0,
+      "q75": 1.0
+    },
+    "mean_final_fidelity": {
+      "median": 1.0000000000000002,
+      "q25": 1.0000000000000002,
+      "q75": 1.0000000000000002
+    },
+    "depth_profiles": {
+      "2": 10
+    },
+    "handedness": {
+      "Q1": 7,
+      "Q0": 3
+    }
+  }
+}

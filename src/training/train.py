@@ -162,6 +162,8 @@ DEFAULT_TRAIN_KWARGS = {
     "num_envs": 32,
     "num_workers": 4,
     "checkpoint_interval": 25_000,
+    "device": "auto",
+    "backend": "Multiprocessing",
 }
 
 # Legacy TensorBoard action names for the textbook set (kept so curves stay
@@ -298,10 +300,22 @@ def train(experiment_name, env_kwargs, train_kwargs):
     args['train']['optimizer'] = 'adam'
     args['train']['anneal_lr'] = False
 
-    args['vec']['backend'] = 'Multiprocessing'
+    device = train_kwargs['device']
+    if device == 'auto':
+        device = 'cuda' if torch.cuda.is_available() else 'cpu'
+    args['train']['device'] = device
+
+    backend = train_kwargs['backend']
+    args['vec']['backend'] = backend
     args['vec']['num_envs'] = train_kwargs['num_envs']
-    args['vec']['num_workers'] = train_kwargs['num_workers']
-    args['vec']['batch_size'] = max(1, train_kwargs['num_envs'] // train_kwargs['num_workers'])
+    if backend == 'Serial':
+        # Serial keeps every env in-process: no fork(), so it runs on native
+        # Windows and CI machines (slower than Multiprocessing).
+        args['vec']['num_workers'] = 1
+        args['vec']['batch_size'] = train_kwargs['num_envs']
+    else:
+        args['vec']['num_workers'] = train_kwargs['num_workers']
+        args['vec']['batch_size'] = max(1, train_kwargs['num_envs'] // train_kwargs['num_workers'])
 
     # --- Vectorized Environment ---
     env_creator = make_env_creator(env_kwargs)
@@ -317,7 +331,7 @@ def train(experiment_name, env_kwargs, train_kwargs):
     policy = pufferlib.models.Default(
         env=vecenv,
         hidden_size=train_kwargs['hidden_size'],
-    ).cuda()
+    ).to(device)
 
     # --- Trainer ---
     trainer = PuffeRL(args['train'], vecenv, policy)
@@ -346,6 +360,7 @@ def train(experiment_name, env_kwargs, train_kwargs):
     print(f"  Targets: {'4 Bell states (multi-target)' if env_kwargs.get('multi_target') else 'single Bell |Phi+>'}")
     print(f"  Gate set: {env_kwargs.get('gate_set', 'textbook')} ({len(gate_names)} actions)")
     print(f"  Completion threshold: {env_kwargs['completion_threshold']}")
+    print(f"  Device: {device} | Vec backend: {backend}")
     print(f"{'=' * 60}\n")
 
     update_count = 0
