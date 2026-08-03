@@ -21,10 +21,13 @@ jobs:
         run: >
           pip install "qutip>=5.2.0" "gymnasium>=0.29.0" "numpy>=1.24.0"
           "scipy>=1.10.0" "matplotlib>=3.7.0" "pytest>=7.4.0"
+      # python -m pytest (not bare pytest) so the repo root lands on sys.path
+      # and `from src...` imports resolve without an editable install.
       - name: Run environment test suite
         run: >
-          pytest src/tests/test_environment.py src/tests/test_noise_channel.py
-          src/tests/test_seeding.py src/tests/test_minimal_circuits.py -q
+          python -m pytest src/tests/test_environment.py
+          src/tests/test_noise_channel.py src/tests/test_seeding.py
+          src/tests/test_minimal_circuits.py -q
 
   # Full-loop job: a tiny CPU training run through PufferLib's Serial backend
   # plus an evaluate roundtrip on the produced checkpoint. Catches breakage in

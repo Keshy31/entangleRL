@@ -761,6 +761,17 @@ PR #3 merge that silently lost work is the class of accident this catches.
 (`mlp_100k_*.pth`). Bulk checkpoint series and TensorBoard logs stay local.
 Every documented result is now loadable from a clone.
 
+**First sweep result: Run 3 configuration x 10 seeds.** `seed_sweep
+--experiment noiseless_mgr --num_seeds 10` (seeds 101-110, 200 greedy
+episodes each): **10/10 seeds converge to the optimal depth-2 circuit at
+F=1.0000** with 100% completion; steps-to-solve median 18,432
+[IQR 16,384-18,432], zero unconverged -- the "solves in under 40K
+timesteps" claim holds across seeds with ~2x margin. First-gate handedness
+splits **7 Q1-first / 3 Q0-first**: the documented seed-dependence is now a
+measured distribution instead of an anecdote. Table:
+`results/seed_sweeps/noiseless_mgr.md`; per-seed finals committed under
+`models/noiseless_mgr_s1xx/`.
+
 ---
 
 ## Planned Experiments
