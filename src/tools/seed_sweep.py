@@ -125,12 +125,18 @@ def main():
     parser.add_argument("--device", type=str, default=None)
     parser.add_argument("--backend", type=str, default=None)
     parser.add_argument("--num_workers", type=int, default=None)
+    parser.add_argument("--completion_threshold", type=float, default=None,
+                        help="Override the preset's completion threshold")
+    parser.add_argument("--name", type=str, default=None,
+                        help="Run-name stem (default: the preset's experiment_name); "
+                             "needed to keep threshold variants apart")
     args = parser.parse_args()
 
-    preset_name = EXPERIMENT_PRESETS[args.experiment]["experiment_name"]
+    preset_name = args.name or EXPERIMENT_PRESETS[args.experiment]["experiment_name"]
     seeds = list(range(args.base_seed, args.base_seed + args.num_seeds))
     overrides = {"total_timesteps": args.total_timesteps, "device": args.device,
-                 "backend": args.backend, "num_workers": args.num_workers}
+                 "backend": args.backend, "num_workers": args.num_workers,
+                 "completion_threshold": args.completion_threshold}
 
     print(f"{'=' * 70}")
     print(f"SEED SWEEP: {args.experiment} ({preset_name})")
@@ -200,6 +206,7 @@ def main():
         "episodes_per_target": args.episodes,
         "eval_seed": args.eval_seed,
         "total_timesteps_override": args.total_timesteps,
+        "completion_threshold_override": args.completion_threshold,
         "seeds": records,
         "aggregate": aggregate,
     }
@@ -218,6 +225,8 @@ def main():
                 f"{args.episodes} greedy episodes/target.\n")
         if args.total_timesteps is not None:
             f.write(f"Timesteps override: {args.total_timesteps:,}.\n")
+        if args.completion_threshold is not None:
+            f.write(f"Completion threshold override: {args.completion_threshold}.\n")
         f.write("\n| seed | steps to solve | worst-target completion | "
                 "mean F_end | depths | first gate |\n")
         f.write("|---:|---:|---:|---:|:--|:--|\n")

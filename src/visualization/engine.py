@@ -14,7 +14,7 @@ from src.environment.quantum_env import QuantumPrepEnv
 
 
 class VisualizationEngine:
-    def __init__(self, model_path='models/mlp_100k_baseline.pth', env_config=None):
+    def __init__(self, model_path='models/noiseless_mgr/final.pt', env_config=None):
         if env_config is None:
             env_config = {}
         raw_env = QuantumPrepEnv(**env_config)
@@ -28,11 +28,18 @@ class VisualizationEngine:
         self.running = True
 
     def load_model(self, path):
+        ckpt = torch.load(path, map_location='cpu', weights_only=False)
+        hidden_size = 128
+        if isinstance(ckpt, dict) and 'model_state_dict' in ckpt:
+            state_dict = ckpt['model_state_dict']
+            hidden_size = ckpt.get('config', {}).get('train', {}).get('hidden_size', 128)
+        else:
+            state_dict = ckpt
         model = pufferlib.models.Default(
             env=self.env,
-            hidden_size=128,
+            hidden_size=hidden_size,
         )
-        model.load_state_dict(torch.load(path, map_location='cpu'))
+        model.load_state_dict(state_dict)
         model.eval()
         return model
 

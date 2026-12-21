@@ -65,9 +65,9 @@ EXPERIMENT_PRESETS = {
     },
     "multi_bell_meta_noise": {
         # Experiment 7 (Phase 2 capstone): any Bell state under any noise
-        # regime. Threshold 0.85 is the canonical config -- the same run at
-        # 0.80 converged to 5/6-gate psi circuits (threshold slack lets the
-        # agent keep sloppy circuits); 0.85 forces minimal depth 2/3/3/4.
+        # regime. 5-seed sweep (results/seed_sweeps/mbmn_t*.md): 0.80 yields
+        # alphabet-minimal 2/3/5/6 (4/5 seeds), 0.85 is mixed (3/5), and 0.875
+        # restores depth-minimal 2/3/3/4 on 5/5 seeds.
         "experiment_name": "multi_bell_meta_noise_t85",
         "env": {
             "multi_target": True,
