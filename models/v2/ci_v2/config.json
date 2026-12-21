@@ -1,0 +1,40 @@
+{
+  "name": "ci_v2",
+  "env": {
+    "topology": "line3",
+    "max_steps": null,
+    "oneq_cost": 0.01,
+    "shaping": 1.0,
+    "local_weight": 0.5,
+    "gamma": 0.99,
+    "shaping_gamma": 1.0,
+    "fail_penalty": null,
+    "heldout_modulus": 10,
+    "noise_aware": false,
+    "pool_size": 4096
+  },
+  "train": {
+    "total_steps": 65536,
+    "num_envs": 256,
+    "horizon": 16,
+    "epochs": 4,
+    "minibatches": 8,
+    "lr": 0.0003,
+    "anneal_lr": true,
+    "gae_lambda": 0.95,
+    "clip": 0.2,
+    "ent_coef": 0.003,
+    "vf_coef": 0.5,
+    "max_grad_norm": 0.5,
+    "hidden": 256,
+    "layers": 3,
+    "amp": false,
+    "curriculum_start": 4,
+    "curriculum_success": 0.9,
+    "curriculum_growth": 1.25,
+    "eval_every": 8,
+    "eval_targets": 64,
+    "checkpoint_every": 200,
+    "seed": 0
+  }
+}

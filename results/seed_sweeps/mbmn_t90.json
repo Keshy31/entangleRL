@@ -1,0 +1,409 @@
+{
+  "experiment": "multi_bell_meta_noise",
+  "preset_name": "mbmn_t90",
+  "generated": "2026-10-06T23:41:10+00:00",
+  "base_seed": 101,
+  "num_seeds": 5,
+  "episodes_per_target": 100,
+  "eval_seed": 12345,
+  "total_timesteps_override": null,
+  "completion_threshold_override": 0.9,
+  "seeds": [
+    {
+      "seed": 101,
+      "run_name": "mbmn_t90_s101",
+      "steps_to_solve": 180224,
+      "handedness": "Q1",
+      "min_completion": 0.93,
+      "min_mean_final_fidelity": 0.8835765945204974,
+      "mean_completion": 0.9800000000000001,
+      "mean_final_fidelity": 0.9332252105050518,
+      "mean_length": 3.9225000000000003,
+      "depths": "2/3/3/4",
+      "per_target": {
+        "phi_plus": {
+          "episodes": 100,
+          "completion": 1.0,
+          "mean_final_fidelity": 0.9605362177249626,
+          "std_final_fidelity": 0.013917135859824755,
+          "mean_length": 2.0,
+          "modal_circuit": [
+            "Hadamard Q1",
+            "CNOT (1->0)"
+          ],
+          "modal_circuit_share": 1.0,
+          "modal_depth": 2,
+          "num_distinct_circuits": 1
+        },
+        "phi_minus": {
+          "episodes": 100,
+          "completion": 0.99,
+          "mean_final_fidelity": 0.9369800399766927,
+          "std_final_fidelity": 0.07045616093924405,
+          "mean_length": 3.47,
+          "modal_circuit": [
+            "Hadamard Q1",
+            "CNOT (1->0)",
+            "Pauli-Z Q1"
+          ],
+          "modal_circuit_share": 0.99,
+          "modal_depth": 3,
+          "num_distinct_circuits": 2
+        },
+        "psi_plus": {
+          "episodes": 100,
+          "completion": 1.0,
+          "mean_final_fidelity": 0.9518079897980547,
+          "std_final_fidelity": 0.015299902635999604,
+          "mean_length": 3.0,
+          "modal_circuit": [
+            "Pauli-X Q1",
+            "Hadamard Q0",
+            "CNOT (0->1)"
+          ],
+          "modal_circuit_share": 1.0,
+          "modal_depth": 3,
+          "num_distinct_circuits": 1
+        },
+        "psi_minus": {
+          "episodes": 100,
+          "completion": 0.93,
+          "mean_final_fidelity": 0.8835765945204974,
+          "std_final_fidelity": 0.18282987399675527,
+          "mean_length": 7.22,
+          "modal_circuit": [
+            "Pauli-X Q1",
+            "Hadamard Q0",
+            "CNOT (0->1)",
+            "Pauli-Z Q1"
+          ],
+          "modal_circuit_share": 0.93,
+          "modal_depth": 4,
+          "num_distinct_circuits": 6
+        }
+      }
+    },
+    {
+      "seed": 102,
+      "run_name": "mbmn_t90_s102",
+      "steps_to_solve": null,
+      "handedness": "Q0",
+      "min_completion": 0.62,
+      "min_mean_final_fidelity": 0.6554669388423139,
+      "mean_completion": 0.895,
+      "mean_final_fidelity": 0.8680164780463047,
+      "mean_length": 7.84,
+      "depths": "2/3/3/4",
+      "per_target": {
+        "phi_plus": {
+          "episodes": 100,
+          "completion": 1.0,
+          "mean_final_fidelity": 0.9605362177249626,
+          "std_final_fidelity": 0.013917135859824742,
+          "mean_length": 2.0,
+          "modal_circuit": [
+            "Hadamard Q0",
+            "CNOT (0->1)"
+          ],
+          "modal_circuit_share": 1.0,
+          "modal_depth": 2,
+          "num_distinct_circuits": 1
+        },
+        "phi_minus": {
+          "episodes": 100,
+          "completion": 0.99,
+          "mean_final_fidelity": 0.9369683889373822,
+          "std_final_fidelity": 0.07056644041712863,
+          "mean_length": 3.47,
+          "modal_circuit": [
+            "Hadamard Q0",
+            "CNOT (0->1)",
+            "Pauli-Z Q1"
+          ],
+          "modal_circuit_share": 0.99,
+          "modal_depth": 3,
+          "num_distinct_circuits": 2
+        },
+        "psi_plus": {
+          "episodes": 100,
+          "completion": 0.97,
+          "mean_final_fidelity": 0.91909436668056,
+          "std_final_fidelity": 0.1058711880371253,
+          "mean_length": 4.41,
+          "modal_circuit": [
+            "Hadamard Q0",
+            "CNOT (0->1)",
+            "Pauli-X Q0"
+          ],
+          "modal_circuit_share": 0.97,
+          "modal_depth": 3,
+          "num_distinct_circuits": 4
+        },
+        "psi_minus": {
+          "episodes": 100,
+          "completion": 0.62,
+          "mean_final_fidelity": 0.6554669388423139,
+          "std_final_fidelity": 0.36059091579976016,
+          "mean_length": 21.48,
+          "modal_circuit": [
+            "Hadamard Q0",
+            "CNOT (0->1)",
+            "Pauli-X Q0",
+            "Pauli-Z Q1"
+          ],
+          "modal_circuit_share": 0.62,
+          "modal_depth": 4,
+          "num_distinct_circuits": 10
+        }
+      }
+    },
+    {
+      "seed": 103,
+      "run_name": "mbmn_t90_s103",
+      "steps_to_solve": 464896,
+      "handedness": "Q0",
+      "min_completion": 0.62,
+      "min_mean_final_fidelity": 0.6898354236449543,
+      "mean_completion": 0.895,
+      "mean_final_fidelity": 0.8756301624536289,
+      "mean_length": 7.84,
+      "depths": "2/3/3/4",
+      "per_target": {
+        "phi_plus": {
+          "episodes": 100,
+          "completion": 1.0,
+          "mean_final_fidelity": 0.9605362177249626,
+          "std_final_fidelity": 0.013917135859824742,
+          "mean_length": 2.0,
+          "modal_circuit": [
+            "Hadamard Q0",
+            "CNOT (0->1)"
+          ],
+          "modal_circuit_share": 1.0,
+          "modal_depth": 2,
+          "num_distinct_circuits": 1
+        },
+        "phi_minus": {
+          "episodes": 100,
+          "completion": 0.99,
+          "mean_final_fidelity": 0.9370086425250497,
+          "std_final_fidelity": 0.0701855091318787,
+          "mean_length": 3.47,
+          "modal_circuit": [
+            "Hadamard Q0",
+            "CNOT (0->1)",
+            "Pauli-Z Q0"
+          ],
+          "modal_circuit_share": 0.64,
+          "modal_depth": 3,
+          "num_distinct_circuits": 3
+        },
+        "psi_plus": {
+          "episodes": 100,
+          "completion": 0.97,
+          "mean_final_fidelity": 0.9151403659195491,
+          "std_final_fidelity": 0.12803445141468994,
+          "mean_length": 4.41,
+          "modal_circuit": [
+            "Hadamard Q0",
+            "CNOT (0->1)",
+            "Pauli-X Q1"
+          ],
+          "modal_circuit_share": 0.97,
+          "modal_depth": 3,
+          "num_distinct_circuits": 2
+        },
+        "psi_minus": {
+          "episodes": 100,
+          "completion": 0.62,
+          "mean_final_fidelity": 0.6898354236449543,
+          "std_final_fidelity": 0.3119294709162473,
+          "mean_length": 21.48,
+          "modal_circuit": [
+            "Hadamard Q0",
+            "CNOT (0->1)",
+            "Pauli-X Q1",
+            "Pauli-Z Q1"
+          ],
+          "modal_circuit_share": 0.62,
+          "modal_depth": 4,
+          "num_distinct_circuits": 9
+        }
+      }
+    },
+    {
+      "seed": 104,
+      "run_name": "mbmn_t90_s104",
+      "steps_to_solve": 608256,
+      "handedness": "Q1",
+      "min_completion": 0.62,
+      "min_mean_final_fidelity": 0.6432384192452367,
+      "mean_completion": 0.895,
+      "mean_final_fidelity": 0.8641514667459589,
+      "mean_length": 7.84,
+      "depths": "2/3/3/4",
+      "per_target": {
+        "phi_plus": {
+          "episodes": 100,
+          "completion": 1.0,
+          "mean_final_fidelity": 0.9605362177249626,
+          "std_final_fidelity": 0.013917135859824755,
+          "mean_length": 2.0,
+          "modal_circuit": [
+            "Hadamard Q1",
+            "CNOT (1->0)"
+          ],
+          "modal_circuit_share": 1.0,
+          "modal_depth": 2,
+          "num_distinct_circuits": 1
+        },
+        "phi_minus": {
+          "episodes": 100,
+          "completion": 0.99,
+          "mean_final_fidelity": 0.936968388937382,
+          "std_final_fidelity": 0.07056644041712865,
+          "mean_length": 3.47,
+          "modal_circuit": [
+            "Hadamard Q1",
+            "CNOT (1->0)",
+            "Pauli-Z Q0"
+          ],
+          "modal_circuit_share": 0.99,
+          "modal_depth": 3,
+          "num_distinct_circuits": 2
+        },
+        "psi_plus": {
+          "episodes": 100,
+          "completion": 0.97,
+          "mean_final_fidelity": 0.9158628410762545,
+          "std_final_fidelity": 0.12397222344537194,
+          "mean_length": 4.41,
+          "modal_circuit": [
+            "Hadamard Q1",
+            "CNOT (1->0)",
+            "Pauli-X Q0"
+          ],
+          "modal_circuit_share": 0.97,
+          "modal_depth": 3,
+          "num_distinct_circuits": 3
+        },
+        "psi_minus": {
+          "episodes": 100,
+          "completion": 0.62,
+          "mean_final_fidelity": 0.6432384192452367,
+          "std_final_fidelity": 0.370833204914465,
+          "mean_length": 21.48,
+          "modal_circuit": [
+            "Hadamard Q1",
+            "CNOT (1->0)",
+            "Pauli-X Q0",
+            "Pauli-Z Q0"
+          ],
+          "modal_circuit_share": 0.62,
+          "modal_depth": 4,
+          "num_distinct_circuits": 2
+        }
+      }
+    },
+    {
+      "seed": 105,
+      "run_name": "mbmn_t90_s105",
+      "steps_to_solve": 585728,
+      "handedness": "Q1",
+      "min_completion": 0.62,
+      "min_mean_final_fidelity": 0.6424553125642772,
+      "mean_completion": 0.895,
+      "mean_final_fidelity": 0.8645257638575148,
+      "mean_length": 7.84,
+      "depths": "2/3/3/4",
+      "per_target": {
+        "phi_plus": {
+          "episodes": 100,
+          "completion": 1.0,
+          "mean_final_fidelity": 0.9605362177249626,
+          "std_final_fidelity": 0.013917135859824755,
+          "mean_length": 2.0,
+          "modal_circuit": [
+            "Hadamard Q1",
+            "CNOT (1->0)"
+          ],
+          "modal_circuit_share": 1.0,
+          "modal_depth": 2,
+          "num_distinct_circuits": 1
+        },
+        "phi_minus": {
+          "episodes": 100,
+          "completion": 0.99,
+          "mean_final_fidelity": 0.9379091162861493,
+          "std_final_fidelity": 0.0617289153951387,
+          "mean_length": 3.47,
+          "modal_circuit": [
+            "Hadamard Q1",
+            "CNOT (1->0)",
+            "Pauli-Z Q1"
+          ],
+          "modal_circuit_share": 0.99,
+          "modal_depth": 3,
+          "num_distinct_circuits": 2
+        },
+        "psi_plus": {
+          "episodes": 100,
+          "completion": 0.97,
+          "mean_final_fidelity": 0.9172024088546701,
+          "std_final_fidelity": 0.11705815405805438,
+          "mean_length": 4.41,
+          "modal_circuit": [
+            "Hadamard Q1",
+            "CNOT (1->0)",
+            "Pauli-X Q0"
+          ],
+          "modal_circuit_share": 0.97,
+          "modal_depth": 3,
+          "num_distinct_circuits": 4
+        },
+        "psi_minus": {
+          "episodes": 100,
+          "completion": 0.62,
+          "mean_final_fidelity": 0.6424553125642772,
+          "std_final_fidelity": 0.37183686959192824,
+          "mean_length": 21.48,
+          "modal_circuit": [
+            "Hadamard Q1",
+            "CNOT (1->0)",
+            "Pauli-X Q0",
+            "Pauli-Z Q0"
+          ],
+          "modal_circuit_share": 0.62,
+          "modal_depth": 4,
+          "num_distinct_circuits": 2
+        }
+      }
+    }
+  ],
+  "aggregate": {
+    "num_seeds_analyzed": 5,
+    "steps_to_solve": {
+      "median": 525312.0,
+      "q25": 393728.0,
+      "q75": 591360.0
+    },
+    "unconverged": 1,
+    "min_completion": {
+      "median": 0.62,
+      "q25": 0.62,
+      "q75": 0.62
+    },
+    "mean_final_fidelity": {
+      "median": 0.8680164780463047,
+      "q25": 0.8645257638575148,
+      "q75": 0.8756301624536289
+    },
+    "depth_profiles": {
+      "2/3/3/4": 5
+    },
+    "handedness": {
+      "Q1": 3,
+      "Q0": 2
+    }
+  }
+}

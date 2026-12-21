@@ -1,0 +1,94 @@
+{
+  "checkpoint": "models/v2/l4_sg1_fp32/final.pt",
+  "topology": "line4",
+  "n": 4,
+  "targets": [
+    {
+      "target": "ghz",
+      "success": true,
+      "cx": 3,
+      "opt_cx": 3,
+      "gap": 0,
+      "fidelity_1pct_cx": 0.9729499741424198,
+      "generators": [
+        "+XXXX",
+        "+ZIIZ",
+        "+IZIZ",
+        "+IIZZ"
+      ]
+    },
+    {
+      "target": "device_graph",
+      "success": true,
+      "cx": 3,
+      "opt_cx": 3,
+      "gap": 0,
+      "fidelity_1pct_cx": 0.9700451992652906,
+      "generators": [
+        "+XIXZ",
+        "+ZXIX",
+        "+IZXZ",
+        "+IIZX"
+      ]
+    },
+    {
+      "target": "star",
+      "success": true,
+      "cx": 3,
+      "opt_cx": 3,
+      "gap": 0,
+      "fidelity_1pct_cx": 0.9700376265824849,
+      "generators": [
+        "+XZZZ",
+        "+ZIIX",
+        "+IXIX",
+        "+IIXX"
+      ]
+    },
+    {
+      "target": "ring",
+      "success": true,
+      "cx": 4,
+      "opt_cx": 4,
+      "gap": 0,
+      "fidelity_1pct_cx": 0.9603628823699012,
+      "generators": [
+        "+XIXI",
+        "+ZIZX",
+        "+IXIX",
+        "+IZXZ"
+      ]
+    },
+    {
+      "target": "product_bells",
+      "success": true,
+      "cx": 2,
+      "opt_cx": 2,
+      "gap": 0,
+      "fidelity_1pct_cx": 0.9827558767913087,
+      "generators": [
+        "+XXII",
+        "+ZZII",
+        "+IIXX",
+        "+IIZZ"
+      ]
+    },
+    {
+      "target": "code_422_10",
+      "success": true,
+      "cx": 3,
+      "opt_cx": 3,
+      "gap": 0,
+      "fidelity_1pct_cx": 0.9723048444360038,
+      "generators": [
+        "+XXXX",
+        "-ZIIZ",
+        "-IZIZ",
+        "+IIZZ"
+      ]
+    }
+  ],
+  "mean_oneq_merged": 2.8333333333333335,
+  "mean_cx_depth": 2.1666666666666665,
+  "verify_failures": 0
+}

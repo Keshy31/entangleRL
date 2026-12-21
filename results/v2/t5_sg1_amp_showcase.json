@@ -1,0 +1,100 @@
+{
+  "checkpoint": "models/v2/t5_sg1_amp/step_104857600.pt",
+  "topology": "t5",
+  "n": 5,
+  "targets": [
+    {
+      "target": "ghz",
+      "success": true,
+      "cx": 4,
+      "opt_cx": 4,
+      "gap": 0,
+      "fidelity_1pct_cx": 0.9638735145379377,
+      "generators": [
+        "+XXXXX",
+        "+ZIIIZ",
+        "+IZIIZ",
+        "+IIZIZ",
+        "+IIIZZ"
+      ]
+    },
+    {
+      "target": "device_graph",
+      "success": true,
+      "cx": 4,
+      "opt_cx": 4,
+      "gap": 0,
+      "fidelity_1pct_cx": 0.9600450916247331,
+      "generators": [
+        "+XIIXZ",
+        "+ZXZIX",
+        "+IZIXZ",
+        "+IIXXZ",
+        "+IIIZX"
+      ]
+    },
+    {
+      "target": "star",
+      "success": true,
+      "cx": 4,
+      "opt_cx": 4,
+      "gap": 0,
+      "fidelity_1pct_cx": 0.9600391621373006,
+      "generators": [
+        "+XZZZZ",
+        "+ZIIIX",
+        "+IXIIX",
+        "+IIXIX",
+        "+IIIXX"
+      ]
+    },
+    {
+      "target": "ring",
+      "success": true,
+      "cx": 5,
+      "opt_cx": 5,
+      "gap": 0,
+      "fidelity_1pct_cx": 0.9498092001669838,
+      "generators": [
+        "+XIXZZ",
+        "+ZIIZX",
+        "+IXIYY",
+        "+IZXZI",
+        "+IIZXZ"
+      ]
+    },
+    {
+      "target": "cluster_path",
+      "success": true,
+      "cx": 4,
+      "opt_cx": 4,
+      "gap": 0,
+      "fidelity_1pct_cx": 0.9600445492406627,
+      "generators": [
+        "+XIXIX",
+        "+ZXIXZ",
+        "+IZXIX",
+        "+IIZXZ",
+        "+IIIZX"
+      ]
+    },
+    {
+      "target": "five_qubit_0",
+      "success": true,
+      "cx": 5,
+      "opt_cx": 5,
+      "gap": 0,
+      "fidelity_1pct_cx": 0.9469710646302824,
+      "generators": [
+        "-XIZIX",
+        "+ZIZYY",
+        "+IXZZX",
+        "-IZIXX",
+        "-IIYZY"
+      ]
+    }
+  ],
+  "mean_oneq_merged": 6.0,
+  "mean_cx_depth": 3.8333333333333335,
+  "verify_failures": 0
+}

@@ -1,0 +1,78 @@
+{
+  "checkpoint": "models/v2/t5_sg1_amp/step_104857600.pt",
+  "topology": "t5",
+  "n": 5,
+  "num_targets": 8,
+  "methods": {
+    "optimal": {
+      "mean_cx": 3.875,
+      "max_cx": 6
+    },
+    "rl_greedy": {
+      "num_targets": 8,
+      "success": 1.0,
+      "mean_cx": 3.875,
+      "mean_gates": 12.625,
+      "mean_cost": 3.96250057220459,
+      "mean_opt_cx": 3.875,
+      "mean_gap_cx": 0.0,
+      "frac_optimal": 1.0,
+      "frac_within_1": 1.0,
+      "max_gap_cx": 0,
+      "mean_oneq_merged": 8.75,
+      "mean_cx_depth": 3.625,
+      "verify_failures": 0,
+      "ms_per_target": 141.25120639801025
+    },
+    "rl_best_of_1": {
+      "num_targets": 8,
+      "success": 1.0,
+      "mean_cx": 3.875,
+      "mean_gates": 12.625,
+      "mean_cost": 3.96250057220459,
+      "mean_opt_cx": 3.875,
+      "mean_gap_cx": 0.0,
+      "frac_optimal": 1.0,
+      "frac_within_1": 1.0,
+      "max_gap_cx": 0,
+      "mean_oneq_merged": 8.75,
+      "mean_cx_depth": 3.625,
+      "verify_failures": 0,
+      "ms_per_target": 92.19062328338623
+    },
+    "qiskit": {
+      "targets": 8,
+      "mean_cx_exact": 11.25,
+      "mean_cx_free_perm": 4.75,
+      "cpu_ms_per_target": 1523.4082341194153,
+      "mean_gap_cx": 7.375,
+      "frac_optimal": 0.25,
+      "rl_greedy_vs_qiskit_exact": {
+        "frac_fewer": 0.75,
+        "frac_equal": 0.25,
+        "frac_more": 0.0,
+        "mean_diff": -7.375
+      },
+      "rl_greedy_vs_qiskit_free_perm": {
+        "frac_fewer": 0.375,
+        "frac_equal": 0.375,
+        "frac_more": 0.25,
+        "mean_diff": -0.875
+      },
+      "rl_greedy_mean_cx_on_subset": 3.875,
+      "rl_best_of_1_vs_qiskit_exact": {
+        "frac_fewer": 0.75,
+        "frac_equal": 0.25,
+        "frac_more": 0.0,
+        "mean_diff": -7.375
+      },
+      "rl_best_of_1_vs_qiskit_free_perm": {
+        "frac_fewer": 0.375,
+        "frac_equal": 0.375,
+        "frac_more": 0.25,
+        "mean_diff": -0.875
+      },
+      "rl_best_of_1_mean_cx_on_subset": 3.875
+    }
+  }
+}

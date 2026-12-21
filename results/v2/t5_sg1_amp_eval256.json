@@ -1,0 +1,37 @@
+{
+  "checkpoint": "models/v2/t5_sg1_amp/step_104857600.pt",
+  "topology": "t5",
+  "heldout": true,
+  "greedy": {
+    "num_targets": 256,
+    "success": 1.0,
+    "mean_cx": 4.515625,
+    "mean_gates": 13.92578125,
+    "mean_cost": 4.609727382659912,
+    "mean_opt_cx": 4.51171875,
+    "mean_gap_cx": 0.00390625,
+    "frac_optimal": 0.99609375,
+    "frac_within_1": 1.0,
+    "max_gap_cx": 1,
+    "seconds": 31.85311770439148,
+    "mean_oneq_merged": 9.015625,
+    "mean_cx_depth": 4.16796875,
+    "verify_failures": 0
+  },
+  "best_of_1": {
+    "num_targets": 256,
+    "success": 1.0,
+    "mean_cx": 4.515625,
+    "mean_gates": 13.92578125,
+    "mean_cost": 4.609727382659912,
+    "mean_opt_cx": 4.51171875,
+    "mean_gap_cx": 0.00390625,
+    "frac_optimal": 0.99609375,
+    "frac_within_1": 1.0,
+    "max_gap_cx": 1,
+    "seconds": 32.2541446685791,
+    "mean_oneq_merged": 9.015625,
+    "mean_cx_depth": 4.16796875,
+    "verify_failures": 0
+  }
+}
