@@ -2,7 +2,7 @@
 
 ## Abstract
 
-This project applies reinforcement learning (RL) to quantum state preparation in a simulated quantum environment. Starting from |00>, an RL agent learns to apply quantum gates to reach a target Bell state with high fidelity. The environment is built using QuTiP for quantum simulations, wrapped in a Gymnasium interface for RL compatibility. Training uses PPO via PufferLib 3.0 for vectorized execution on GPU hardware. A Pygame-based visualization engine provides interactive demos with Bloch spheres and policy insights. No physical quantum hardware is required -- everything runs in simulation. The project emphasizes rich observation spaces (including two-qubit correlators), clean reward signals, and noise robustness, making it ideal for educational purposes.
+This project has two layers. The original 2-qubit Bell-state environment (QuTiP + Gymnasium + PufferLib PPO) is a fully-solved testbed for reward design: the optimum is known, so lazy-agent traps, threshold-as-regularizer effects, and checkpoint drift can be measured exactly. The current research layer is GPU-batched stabilizer-state synthesis: a PyTorch tableau simulator trains PPO to prepare held-out n-qubit stabilizer states on a device coupling map, compared against an exact min-CX oracle (n ≤ 5) and Qiskit's Clifford synthesis + routing. No physical quantum hardware is required.
 
 ## Introduction
 
@@ -129,6 +129,10 @@ Key findings:
 
 See [EXPERIMENTS.md](../EXPERIMENTS.md) for full details, parameters, and learning curves.
 
+## Phase 4 (stabilizer compiler)
+
+The 2-qubit Bell task is fully solved by brute force in milliseconds, so it cannot demonstrate compiler quality. `src/stabilizer/` trains PPO on all n-qubit stabilizer states of a coupling map, with a held-out partition and an exact min-CX oracle for n ≤ 5. On 4-qubit line connectivity the greedy policy is CX-optimal on 1000/1000 held-out states and uses fewer CXs than Qiskit Clifford synthesis + routing (see `results/v2/line4.md`). Named targets (GHZ, graph states, a distinct [[4,2,2]] logical) match the oracle. Noise-aware search under −log(1−e) costs detours a hot coupler; a trained calibration-conditioned policy is the remaining GPU job. n=5 (line / IBM T / all-to-all) is training on a local 12 GB GPU; rental is for sequential leftover jobs and n=6–7, not for overlapping three trains on 12 GB.
+
 ## Educational Value
 
 - Visual demos show the agent learning quantum state preparation in real-time.
@@ -138,14 +142,6 @@ See [EXPERIMENTS.md](../EXPERIMENTS.md) for full details, parameters, and learni
 
 ## Research Roadmap
 
-**Phase 2: Multi-target generalization** (next)
-- Train a single conditional policy to prepare all 4 Bell states (|Φ+⟩, |Φ-⟩, |Ψ+⟩, |Ψ-⟩)
-- Requires expanding observation to include target state information (~32-dim)
-- Tests whether the architecture produces a general circuit compiler, not a memorized single circuit
-- Combine with meta-noise for a fully general 2-qubit compiler
+**Phase 2–3** (complete): multi-Bell conditional policies; IBM native {SX, Rz, CX} on 2 qubits. RL matches, and does not beat, the transpiled pulse count. See EXPERIMENTS.md.
 
-**Phase 3: Hardware relevance** (future)
-- Hardware-native gate sets (IBM SX/Rz/CX, Google √iSWAP/CZ, IonQ Rxx) -- the environment's gate map is already a configurable dictionary
-- Transpiler benchmarking: compare RL-discovered circuits against Qiskit's `optimization_level=3`
-- 3-qubit GHZ state (scaling to larger Hilbert spaces)
-- Continuous rotation gates (Rz with angle parameters) via discretized or hybrid action spaces
+**Phase 4** (in progress): n-qubit stabilizer-state compilation on coupling maps (`src/stabilizer/`). line4 is exact-CX-optimal on held-out states and uses fewer CXs than Qiskit. n=5 with an exact oracle is training locally (IBM T already 99.6% CX-optimal at 147M steps). Next: Qiskit bake-off when `final.pt` lands, then n=6–7 vs Qiskit only, then a trained noise-aware policy. The noise *objective* is already unit-tested (hot-coupler detour). GHZ is one Stab_n state, not a separate scaling experiment. Write-up: `docs/blog-v2-compiler.md`.

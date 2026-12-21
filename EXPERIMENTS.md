@@ -774,42 +774,106 @@ measured distribution instead of an anecdote. Table:
 
 ---
 
-## Planned Experiments
+## Phase 4 plan: a real compiler, not a 4-circuit lookup
+
+v1 (Runs 1-8d) is a **reward-design testbed**. Every 2-qubit Bell target is solved by `noise_analysis` in milliseconds, and a 4-target policy can be a lookup table. The scientific value there is the failure modes (lazy agent, threshold-as-regularizer, MGR-blind splitting, final-checkpoint drift), not compiler performance. See `results/bell_baselines.md`: exhaustive search finds every textbook Bell circuit in 32 ms.
+
+v2 (`src/stabilizer/`) is the project that can actually use a GPU and make a quantum claim: **device-constrained stabilizer-state synthesis**. For n qubits there are `|Stab_n| = 2^n ∏_k (2^k+1)` targets (60 / 1,080 / 36,720 / 2,423,520 for n=2..5). The policy is trained on a 90% partition of state space and evaluated on the held-out 10%, against an exact min-CX oracle (n≤5), Qiskit Clifford synthesis+routing, and GPU beam search with the same shaping potential. That cannot collapse to four memorized circuits.
+
+```
+Phase 1-3 (complete): 2-qubit Bell testbed (MGR, noise, IBM native)
+Phase 4a (done):     hygiene -- LICENSE, honest IBM pulse count, Bell baselines
+Phase 4b (done):     GPU tableau env, PPO, oracle, Qiskit/beam baselines
+Phase 4c (done):     line4 held-out: 1000/1000 optimal CX, beats Qiskit
+Phase 4d (done):     v1 threshold seed-sweep -- 0.80 alphabet-minimal; 0.875 depth-minimal
+Phase 4e (in flight): sequential n=5 on the local 4080; rental for n=6–7 + noise policy
+Phase 4f (in progress): README/whitepaper/results aligned with the above
+```
+
+### What v2 actually is
+
+- **State**: batched stabilizer tableaux in PyTorch (Aaronson–Gottesman, no destabilizers). Canonical RREF is the observation; prefix-cut ranks are entanglement entropies (Fattal et al. 2004).
+- **Task**: disentangle a random n-qubit stabilizer state to |0…0> on a coupling map. The preparation circuit is the reversed, gate-inverted episode (same CX count).
+- **Actions**: {H, S, Sdg, X, Z} on every qubit, CX both ways on every device edge. Inverse of the previous gate is masked.
+- **Reward**: −cost(gate) plus potential-based shaping (Ng et al. 1999) whose potential is an admissible CX lower bound from tree-cut + single-qubit entanglement. `shaping_gamma=1` so shaping telescopes and does not pay the policy to idle.
+- **Noise-aware mode**: per-episode calibration (e1 per qubit, e2 per edge, log-uniform) in the observation; cost = −log(1−e) in units of a 1%-error CX. Exact output fidelity under that model is in `src/stabilizer/noise.py`.
+- **Throughput** (consumer GPU, CUDA graphs): ~1e5 policy steps/s at 8192 envs on line4. This is the GPU-training story; v1's 3.6K-param PufferLib MLP is not.
+
+GHZ is no longer a separate "Experiment 9": it is one state in Stab_3 (oracle: 2 CX on a line, 2 CX all-to-all). Scaling is "all stabilizer states on a device", not one named target.
+
+### Phase 4c result: line4 (done)
+
+Topology `line4` (4 qubits, 3 edges, 36,720 stabilizer states). Policy `models/v2/l4_sg1_fp32/final.pt` (60M steps, hidden 256, shaping_gamma=1, fp32). Held-out benchmark `results/v2/l4_sg1_fp32_benchmark.json`, 1000 uniform held-out states:
+
+| Method | Success | Mean CX | vs exact oracle | vs Qiskit (exact labels) |
+|---|---|---|---|---|
+| Exact min-CX oracle | — | 3.20 | — | — |
+| **RL greedy** | **100%** | **3.20** | **100% optimal, gap 0** | 82% fewer CX (mean −5.23) |
+| RL best-of-16 | 100% | 3.20 | 100% optimal | same |
+| Beam-64 (same heuristic, no learning) | 100% | 3.29 | 91% optimal | mean −5.12 |
+| Qiskit synth+transpile opt=3, labels restored | 100% | 8.45 | 18% optimal | — |
+| Qiskit, output permutation allowed | 100% | 4.79 | — | RL still 55% strictly fewer CX |
+
+Every RL circuit re-simulates from |0> onto its target (`verify_failures: 0`). Qiskit is given several synthesis methods, SABRE vs identity layout, and several transpiler seeds; `cx_exact` adds an optimal SWAP sequence so the comparison is the same task (fixed qubit labels). The policy beats both its own unlearned search and the production Clifford stack on this device.
+
+That is the claim v1 could not make.
+
+Named targets on the same `l4_sg1_fp32` policy (`results/v2/showcase.md`): GHZ₄, path/star graph states, and a ring compiled onto a line are all CX-optimal (3, 3, 3, 4). `product_bells` (two disjoint Φ⁺) and `code_422_10` (= X₀X₁|GHZ⟩) are distinct 4-qubit states; logical |00⟩ of [[4,2,2]] with the usual Z_L is GHZ₄, so it is not a separate catalog entry.
+
+### Phase 4d: v1 threshold as a distribution (5 seeds)
+
+Run 7 vs 7b was a single seed. Five finished seeds (101–105), 100 greedy episodes/target:
+
+| threshold | depth profile (5 seeds) | median worst-target comp | median mean F_end | notes |
+|---|---|---|---|---|
+| **0.80** (`mbmn_t80.md`) | **2/3/5/6 on 4/5 seeds** (1× 2/3/3/4) | 1.00 | 0.927 | alphabet-minimal Ψ dominates |
+| 0.825 (`mbmn_t825.md`) | mixed (2× 2/3/3/4, 2× 2/3/5/6, 1× 2/3/3/6) | 0.93 | 0.920 | transition zone |
+| 0.85 (`mbmn_t85.md`) | mixed (3× 2/3/3/4, 1× 2/3/5/6, 1× 2/3/5/4) | 0.99 | 0.937 | single-seed Run 7b does not reliably replicate |
+| **0.875** (`mbmn_t875.md`) | **2/3/3/4 on 5/5 seeds** | **0.97** | **0.934** | depth-minimal sweet spot; Q0-first on 5/5 |
+| 0.90 (`mbmn_t90.md`) | 2/3/3/4 on 5/5 seeds | 0.62 | 0.868 | threshold exceeds bad noise draws; completion collapses |
+
+### Phase 4e: n=5 complete on the local 4080
+
+All three n=5 topologies finished 150M steps (8192 envs, CUDA graphs) and hit **100.0% held-out CX-optimality** on the 1,024-target held-out eval set (`max_gap_cx = 0`):
+
+| Run | Steps | Held-out success | Mean CX | Exact oracle | frac CX-optimal |
+|---|---|---|---|---|---|
+| `t5_sg1_amp` (IBM T, 5q) | 150M | **100%** (1024/1024) | 4.560 | 4.560 | **100.0%** (`max_gap = 0`) |
+| `full5` (all-to-all, 5q) | 150M | **100%** (1024/1024) | 3.539 | 3.539 | **100.0%** (`max_gap = 0`) |
+| `line5` (line, 5q) | 150M | **100%** (1024/1024) | 5.249 | 5.249 | **100.0%** (`max_gap = 0`) |
+
+Nail, in order, once a slot frees:
+
+1. Bake-off: `python -m src.stabilizer.benchmark --checkpoint models/v2/<run>/final.pt`
+2. `full5_noise` / `h7_noise` -- calibration in the observation. Exact min-infidelity on the oracle graph already detours a 20% coupler (1 CX → F=0.84 vs 3 CX → F=0.997, `results/v2/noise_compile.md`). t5 is a tree, so it is the wrong topology for routing. A trained policy that *reads* the calibration is the remaining GPU job.
+3. Only if n=5 bake-off is near-optimal: `--preset h7` / `line6` (Qiskit is then the baseline)
+
+Commands: `scripts/gpu_jobs.sh`. A 24 GB card is plenty; n=8 with 16k envs is the first setting that might want more. **Run jobs sequentially on 12 GB.**
+
+### Phase 4f: packaging
+
+README leads with v2. Whitepaper roadmap matches Phases 1-4. Blog note: `docs/blog-v2-compiler.md`. Related work names the Clifford-synthesis and RL-compiling papers we are actually competing with. GitHub description is one sentence. The line4 benchmark JSON + `final.pt` are the deployable artifact.
+
+---
+
+## Planned Experiments (v1 leftover, deferred)
 
 ### Narrative Arc
 
-Runs 1-5 established the MGR + masking architecture and proved it robust under noise. But all five runs train a single-target agent -- it memorizes one circuit (H→CNOT for |Φ+⟩). Phase 2 tested **generalization**: Run 6 answered yes for the noiseless case (compositional 4-target policy, all minimal-depth); Run 7 added domain-randomized noise and delivered the capstone -- one policy, any Bell state, any noise draw, zero-shot to noiseless -- while exposing that a loose completion threshold lets PPO drift from depth-minimal to *alphabet-minimal* solutions. Run 7b confirmed the cause with a single-variable change: threshold 0.85 restores minimal depth and (where it matters) noise-optimal gate ordering. Phase 2 is complete with no caveats. Phase 3 then took the identical architecture into IBM's native basis (Runs 8-8d): minimal-physical-depth, noise-ceiling-saturating, target-conditional compilation with hardware-faithful virtual Rz -- the full IBM track completed in a single day of runs.
-
-This is the transition from "proof-of-concept reward architecture" to "general-purpose RL circuit compiler."
+Runs 1-8d remain the reward-design sequence. IonQ / Google native gate sets and a 2-qubit GHZ-in-density-matrix env are **not** the scaling path; v2 already covers n-qubit Clifford preparation on real coupling maps. Revisit vendor gate sets only after v2 noise-aware compilation works, and then as action-set plugins on the tableau env (Clifford generators of that ISA), not as a new QuTiP density-matrix rewrite.
 
 ```
 Phase 1 (complete): Architecture validation
-  Run 1  Failed baseline (Muon)
-  Run 2  Lazy-agent trap (absolute reward)
-  Run 3  Solved: MGR + masking (noiseless)
-  Run 4  Robust under fixed noise
-  Run 5  Robust under domain-randomized noise
-
-Phase 2 (complete): Multi-target generalization
-  Run 6  Solved: conditional compiler across all 4 Bell states
-  Run 7  Capstone: targets x noise; exposed threshold-driven drift to
-         alphabet-minimal Ψ circuits
-  Run 7b Threshold 0.85 -> depth-minimal restored + noise-optimal orderings
-
-Phase 3 (in progress): Hardware relevance
-  Run 8   Solved: IBM native basis -- 2-pulse Bell prep (4 actions, split Rz)
-  Run 8b  Solved: IBM + fixed noise -- greedy sits on the 0.9834 ceiling exactly
-  Run 8c  Solved: 4-target conditional compiler in native gates, minimal physical depth
-  Run 8d  Solved: IBM capstone -- any Bell state, any noise regime, native gates
-  Run 9   3-qubit GHZ (scaling test) -- NEXT UP
-  Later   IonQ (Rxx) and Google (Phased-XZ) gate sets
+Phase 2 (complete): Multi-target Bell generalization
+Phase 3 (complete): IBM native 2-qubit track (ties the transpiler on pulses)
+Phase 4 (in progress): Stabilizer-state compiler -- see above
 ```
 
 ---
 
 ### Experiment 8: Hardware-Native Gate Sets
 
-**Status**: IBM track COMPLETE 2026-06-10 -- noiseless (Run 8), fixed noise (Run 8b), 4-target conditional (Run 8c), multi-Bell + meta-noise capstone (Run 8d). IonQ (Rxx discretization) and Google (Phased-XZ) deferred to a future date; next experiment is the 3-qubit GHZ scaling test (Experiment 9).
+**Status**: IBM track COMPLETE 2026-06-10 -- noiseless (Run 8), fixed noise (Run 8b), 4-target conditional (Run 8c), multi-Bell + meta-noise capstone (Run 8d). IonQ/Google native sets deferred; n-qubit scaling is Phase 4 stabilizer synthesis, not a QuTiP GHZ env.
 **Goal**: Replace the textbook gate set with hardware-specific native gates.
 
 Real quantum processors don't run {H, X, Z, CNOT}. Each vendor has a native gate set:
@@ -838,27 +902,11 @@ Real quantum processors don't run {H, X, Z, CNOT}. Each vendor has a native gate
 | Noise ceiling | **0.9834 -- identical to textbook** (virtual Rz costs nothing) |
 | Suggested threshold | 0.95 noiseless / 0.93 under Run 4 noise |
 
-Two structural surprises vs the original plan: (1) the expected 4-physical-gate decomposition `Rz(π/2) → SX → Rz(π/2) → CX` is *not* minimal -- exploiting SX's phase convention, 2 physical pulses suffice, so the native Bell prep is exactly as noise-cheap as the textbook one; (2) |Φ-⟩ costs the same depth as |Φ+⟩ in the IBM basis (the final Rz just flips sign: +π/2 → Φ+, -π/2 → Φ-), unlike textbook where Φ- needs an extra Z.
+Two structural notes vs the original plan: (1) the transpiled textbook circuit `Rz(π/2) → SX → Rz(π/2) → CX` is not minimal in *actions* -- the leading Rz only adds a global phase on |00⟩, so 3 actions suffice -- but it already uses the minimal **2 physical pulses** (Rz is virtual). *Correction (2026-10):* an earlier version of this entry called that decomposition "4-physical-gate" and the README claimed the agent "beats the 3-pulse textbook decomposition"; both miscounted virtual Rz as physical. The agent matches the transpiler on physical cost; it does not beat it. (2) |Φ-⟩ costs the same action depth as |Φ+⟩ in the IBM basis (the final Rz just flips sign: +π/2 → Φ+, -π/2 → Φ-), unlike textbook where Φ- needs an extra Z -- though that Z is itself a virtual Rz(π) once transpiled, so the physical cost is equal in both bases.
 
 Both pre-run watch items resolved by Run 8: convergence took ~100K steps (~2.5x Run 3's ~40K, as expected for 19 actions and a deeper optimum), and the agent avoids SX-loops unprompted even though masking no longer forbids repeats.
 
-**Next**: Experiment 9 (3-qubit GHZ) -- the n-qubit refactor should be designed so gate sets and (at 3+ qubits) device connectivity constraints compose with it. IonQ/Google sets resume afterward.
-
-**Framing**: "Device-agnostic RL circuit compiler validated on IBM, Google, and IonQ gate sets." This is vendor-neutral and demonstrates the architecture generalizes beyond any single hardware platform.
-
----
-
-### Experiment 9: 3-Qubit GHZ State (Scaling)
-
-**Status**: Future (Phase 3, requires environment refactoring)
-**Goal**: Scale to 3-qubit entanglement.
-
-- Target: GHZ state (|000⟩ + |111⟩)/√2
-- Optimal circuit: H(Q0) → CNOT(Q0→Q1) → CNOT(Q0→Q2) = 3 gates
-- Initial fidelity |⟨000|GHZ⟩|² = 0.5 (same lazy-agent trap applies)
-- Observation space: 3 single-qubit Paulis x 3 qubits = 9, plus 27 two-qubit correlators, plus fidelity + step = 38 dimensions
-- Action space: single-qubit gates on 3 qubits + CNOT on 6 qubit pairs + Identity = ~19 actions
-- Environment needs `_create_gate_maps()`, `_build_pauli_operators()`, and obs space refactored for variable `num_qubits`
+**Superseded by Phase 4**: n-qubit scaling and device connectivity live in `src/stabilizer/` (tableau + coupling maps), not a QuTiP GHZ env. IonQ/Google gate sets become Clifford generators on that env if they earn a run after noise-aware IBM-topology compilation works.
 
 ---
 
