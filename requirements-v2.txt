@@ -1,0 +1,10 @@
+# EntangleRL v2: GPU stabilizer-state synthesis (src/stabilizer/).
+# Separate from requirements.txt: pufferlib 3.0 pins numpy<2 while
+# qiskit>=2 needs numpy>=2, and v2 does not use pufferlib.
+# CUDA wheels: pip install -r requirements-v2.txt --extra-index-url https://download.pytorch.org/whl/cu128
+torch>=2.6
+numpy>=2.0
+stim>=1.14            # independent stabilizer simulator (tests, noisy-fidelity checks)
+qiskit>=2.0           # baseline synthesis + transpilation
+tensorboard>=2.13
+pytest>=7.4

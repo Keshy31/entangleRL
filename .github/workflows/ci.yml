@@ -53,3 +53,30 @@ jobs:
         run: >
           python -m src.tools.evaluate --checkpoint models/ci_smoke/final.pt
           --episodes 3
+
+  # v2 (n-qubit stabilizer synthesis): tableau simulator vs Stim/statevector,
+  # exact oracle, env/eval/baseline plumbing, then a tiny CPU PPO run and an
+  # evaluate roundtrip. Separate stack (numpy 2, qiskit 2) from the v1 jobs.
+  v2-stabilizer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install CPU torch first (avoids CUDA wheels)
+        run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Install v2 deps
+        run: pip install -r requirements-v2.txt
+      - name: Run v2 test suite
+        run: python -m pytest src/tests/test_stabilizer.py src/tests/test_stabilizer_pipeline.py src/tests/test_inspector.py -q
+      - name: Smoke train (line3, CPU)
+        run: >
+          python -m src.stabilizer.train --topology line3 --name ci_v2 --device cpu
+          --total_steps 65536 --num_envs 256 --horizon 16 --pool_size 4096
+          --eval_every 8 --eval_targets 64
+      - name: Evaluate the smoke checkpoint
+        run: >
+          python -m src.stabilizer.evaluate --checkpoint models/v2/ci_v2/final.pt
+          --num_targets 64 --samples 4 --device cpu

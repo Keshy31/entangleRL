@@ -2,6 +2,7 @@
 .entangleRL-env/
 .manim-env/
 .venv
+.venv-v2/
 venv/
 env/
 
@@ -21,16 +22,15 @@ video/media/
 video/teaser_*.mp4
 video/explainer_*.mp4
 
-# Logs and data
+# Logs and data (data/oracle/*.npz are rebuilt by src.stabilizer.oracle)
 logs/
 renders/
 runs/
 experiments/
+data/
 
-# Models: bulk checkpoints stay local, but the tiny deployable artifacts
-# (final/best + config, a few KB each) are committed so every documented
-# result is reproducible from a clone. checkpoint_159744 is the documented
-# Run 7 best-model exception (EXPERIMENTS.md: it dominates final.pt).
+# Models: bulk checkpoints stay local. Documented finals + configs are
+# committed so a clone can reproduce the tables. v2 line4 weights are ~3.5 MB.
 models/*
 !models/*/
 models/*/*
@@ -41,6 +41,12 @@ models/*/*
 !models/mlp_100k_adam_baseline.pth
 !models/mlp_100k_mgr_masking.pth
 !models/multi_bell_meta_noise/checkpoint_159744.pt
+# v2: configs for every run; weights only for the documented line4 result
+!models/v2/
+!models/v2/*/
+models/v2/*/*
+!models/v2/*/config.json
+!models/v2/l4_sg1_fp32/final.pt
 
 # IDE specific
 .vscode/
@@ -48,5 +54,4 @@ models/*/*
 
 # OS specific
 .DS_Store
-
 resources
